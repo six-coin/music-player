@@ -30,7 +30,7 @@ Music Player/
 │  ├─ settings.py                           设置读写、夹取、原子写、跨进程读改写
 │  ├─ keymap.py                             快捷键的规范写法、三端默认绑定、控制台字节
 │  ├─ i18n.py                               语言包扫描、查表、占位符
-│  ├─ logging_setup.py                      loguru 配置、致命错误弹窗
+│  ├─ logging_setup.py                      标准库 logging 配置、致命错误弹窗
 │  ├─ core/
 │  │  ├─ library.py                         作者 / 标签组 / 歌曲的读写与查询
 │  │  ├─ playlists.py                       歌单读写、条件解析（带环检测）
@@ -380,7 +380,7 @@ next / ended / failed
 | 导入单个文件失败                             | 记入批次错误清单，继续处理下一个                                                                               |
 | 播放失败 / 文件缺失                          | 跳过 + 队列标灰 + 一行提示，不中断整个队列                                                                     |
 | 写盘失败                                     | Toast + 日志，界面保持原值，不假装成功                                                                         |
-| 未捕获异常                                   | `sys.excepthook` 记录 → `logger.complete()` → 原生 `MessageBoxW` → `os._exit(1)`；弹窗文案固定中文，不查语言包 |
+| 未捕获异常                                   | `sys.excepthook` 记录 → `logging_setup.flush()` → 原生 `MessageBoxW` → `os._exit(1)`；弹窗文案固定中文，不查语言包 |
 
 原则：**能降级的降级，不能降级的必须留下可读的原因。任何静默失败都算缺陷。**
 

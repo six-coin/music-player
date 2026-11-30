@@ -8,16 +8,18 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 
 import webview
-from loguru import logger
 
 from app import bootstrap, i18n, logging_setup, paths
 from app.errors import ConfigError
 from app.system import theme as theme_tool
 from app.system.single_instance import SingleInstance, activate_window
 from app.ui.player.api import PlayerApi
+
+logger = logging.getLogger(__name__)
 
 INSTANCE_NAME = "MusicPlayerPlayer"
 BACKGROUND = {"light": "#f0f2f5", "dark": "#14161a"}
@@ -46,7 +48,7 @@ def main() -> None:
         return
 
     log_file = logging_setup.setup("player")
-    logger.info("播放器启动，日志：{}", log_file)
+    logger.info("播放器启动，日志：%s", log_file)
     for warning in warnings:
         logger.warning(warning)
 
@@ -83,5 +85,5 @@ def main() -> None:
     api.attach(window)
     window.events.closing += api.on_closing
 
-    logger.info("窗口已创建：{}×{}", width, height)
+    logger.info("窗口已创建：%s×%s", width, height)
     webview.start()

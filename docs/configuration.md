@@ -666,13 +666,13 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 | 级别       | `common.log_level`，`DEBUG` / `INFO` / `WARNING` / `ERROR`                                           |
 | 轮转       | 单文件 5 MB                                                                                          |
 | 清空       | `common.log_cleanup` 打开时，启动与保存这三项设置时删掉超过 `common.log_retention_days` 天的 `*.log` |
-| 格式       | `[{level}] [{time:YYYY-MM-DD HH:mm:ss}] {message}`                                                   |
-| `diagnose` | 关闭：不把局部变量写进日志，避免泄露密钥                                                             |
-| 写入       | `enqueue=True`，多线程安全；致命错误先 `logger.complete()` 再退出                                    |
+| 格式       | `[LEVEL] [YYYY-MM-DD HH:mm:ss] message`                                                              |
+| 局部变量   | 不打印：只格式化调用方给出的参数，避免泄露密钥                                                       |
+| 写入       | 队列处理器（`QueueHandler` + `QueueListener`），多线程安全；致命错误先 `flush()` 再退出             |
 
 日志内容写「发生了什么 + 关键参数」，不写「进入函数」这类噪音。三个程序共用同一个目录，靠文件名前缀区分；日志三件套也在 `common` 里共用一份，在管理器的「通用」页改。
 
-「自动清空」不走 loguru 的 `retention`：它只在轮转那一刻触发，日志目录一直没涨到 5 MB 就永远不清。改成启动时扫一遍 `logs\*.log`，按修改时间删；另一个进程正开着的文件删不掉，跳过，下次启动再试。
+「自动清空」不靠轮转：轮转只在文件涨到 5 MB 时触发，日志目录一直没涨到就永远不清。启动时扫一遍 `logs\*.log`，按修改时间删；另一个进程正开着的文件删不掉，跳过，下次启动再试。
 
 ## 12. 音频文件
 

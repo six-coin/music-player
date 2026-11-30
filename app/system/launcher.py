@@ -6,13 +6,14 @@ False。不等待子进程，也不判断该不该拉——那是调用方的决
 
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
 from pathlib import Path
 
-from loguru import logger
-
 from app import paths
+
+logger = logging.getLogger(__name__)
 
 _CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 _CREATE_NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
@@ -26,7 +27,7 @@ def interpreter(*, console: bool) -> Path:
 
 def spawn(entry: Path, *, console: bool = False) -> bool:
     if not entry.exists():
-        logger.error("入口不存在：{}", entry)
+        logger.error("入口不存在：%s", entry)
         return False
     try:
         subprocess.Popen(
@@ -36,7 +37,7 @@ def spawn(entry: Path, *, console: bool = False) -> bool:
             creationflags=_CREATE_NEW_PROCESS_GROUP | (_CREATE_NEW_CONSOLE if console else 0),
         )
     except OSError as error:
-        logger.error("拉起 {} 失败：{}", entry.name, error)
+        logger.error("拉起 %s 失败：%s", entry.name, error)
         return False
-    logger.info("已拉起：{}", entry.name)
+    logger.info("已拉起：%s", entry.name)
     return True

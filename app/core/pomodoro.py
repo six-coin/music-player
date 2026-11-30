@@ -14,11 +14,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
-
-from loguru import logger
 
 from app import paths
 from app.core.pomodoro_models import (
@@ -73,6 +72,8 @@ from app.errors import ConfigError, DataError
 from app.models import _integer, _text, new_uid
 from app.system import atomic
 from app.system.filelock import exclusive
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
@@ -313,7 +314,7 @@ class PomodoroStore:
         except OSError:
             logger.exception("备份损坏的番茄钟数据失败")
         self.warnings.append(f"番茄钟数据已损坏（{error}），已备份为 {backup.name}，本次从空白开始")
-        logger.warning("番茄钟数据已损坏：{}", error)
+        logger.warning("番茄钟数据已损坏：%s", error)
 
     def save(self) -> None:
         atomic.write_json(self.path, self.to_payload())

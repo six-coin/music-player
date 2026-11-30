@@ -9,11 +9,10 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from typing import Any
-
-from loguru import logger
 
 from app import paths
 from app.core import adaptation
@@ -28,6 +27,8 @@ from app.core.pomodoro import (
 )
 from app.core.pomodoro_sessions import SessionLog, SessionRecord
 from app.ui.media import MediaHub
+
+logger = logging.getLogger(__name__)
 
 
 def _milliseconds(value: object) -> int:
@@ -245,7 +246,7 @@ class PomodoroApiMixin:
             try:
                 self.pomodoro.touch_used(uid)
             except Exception:  # 统计是附加物，写不进去也要能开始
-                logger.exception("记录番茄钟最近使用时间失败：{}", uid)
+                logger.exception("记录番茄钟最近使用时间失败：%s", uid)
             self.session.set_playing(False)
             return {"ok": True, "plan": plan}
 
@@ -484,7 +485,7 @@ class PomodoroApiMixin:
                 completed=bool(completed),
             )
         except Exception:  # 统计写不进去不该把计时器打断
-            logger.exception("记录番茄钟时长失败：{}", uid)
+            logger.exception("记录番茄钟时长失败：%s", uid)
             return {"ok": False}
         return {"ok": True}
 
@@ -544,7 +545,7 @@ class PomodoroApiMixin:
         try:
             self.pomo_sessions.append(record)
         except Exception:  # 记录是附加物，写不进去不该把完成页卡住
-            logger.exception("记录番茄钟播放失败：{}", uid)
+            logger.exception("记录番茄钟播放失败：%s", uid)
             return False
         return True
 

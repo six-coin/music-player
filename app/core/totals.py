@@ -12,14 +12,15 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
-
-from loguru import logger
 
 from app import paths
 from app.errors import ConfigError
 from app.system import atomic
 from app.system.filelock import exclusive
+
+logger = logging.getLogger(__name__)
 
 TOTALS_VERSION = 1
 
@@ -52,7 +53,7 @@ class TotalStore:
         try:
             return self.load()
         except ConfigError as error:
-            logger.error("读取总播放统计失败，按空处理：{}", error)
+            logger.error("读取总播放统计失败，按空处理：%s", error)
             return {}
 
     def save(self, songs: dict[str, int]) -> None:
@@ -71,7 +72,7 @@ class TotalStore:
             try:
                 self.save(songs)
             except OSError:
-                logger.exception("写入总播放统计失败：{}", md5)
+                logger.exception("写入总播放统计失败：%s", md5)
             return total
 
     def get(self, md5: str) -> int:

@@ -8,11 +8,13 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import sys
 from pathlib import Path
 
-from loguru import logger
+logger = logging.getLogger(__name__)
+
 
 FO_DELETE = 3
 FOF_SILENT = 0x0004
@@ -44,10 +46,10 @@ def _recycle_windows(path: Path) -> bool:
     try:
         result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(operation))
     except Exception as error:  # 没有 shell32 或调用失败都走降级
-        logger.error("调用回收站失败：{}", error)
+        logger.error("调用回收站失败：%s", error)
         return False
     if result != 0:
-        logger.error("回收站返回错误码 {}：{}", result, path)
+        logger.error("回收站返回错误码 %s：%s", result, path)
         return False
     return not operation.fAnyOperationsAborted
 
@@ -57,7 +59,7 @@ def _delete_plain(path: Path) -> bool:
         path.unlink()
         return True
     except OSError as error:
-        logger.error("删除文件失败：{}", error)
+        logger.error("删除文件失败：%s", error)
         return False
 
 
@@ -92,6 +94,6 @@ def recycle_as(path: Path, display_name: str) -> bool:
     try:
         os.replace(target, renamed)
     except OSError as error:
-        logger.warning("重命名失败，按原名删除：{}", error)
+        logger.warning("重命名失败，按原名删除：%s", error)
         renamed = target
     return recycle(renamed)

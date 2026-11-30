@@ -9,17 +9,19 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import subprocess
 
 import webview
-from loguru import logger
 
 from app import bootstrap, i18n, logging_setup, paths
 from app.errors import ConfigError
 from app.system import theme as theme_tool
 from app.system.single_instance import SingleInstance, activate_window
 from app.ui.manager.api import ManagerApi
+
+logger = logging.getLogger(__name__)
 
 INSTANCE_NAME = "MusicPlayerManager"
 BACKGROUND = {"light": "#f0f2f5", "dark": "#14161a"}
@@ -43,7 +45,7 @@ def _window_box() -> tuple[int, int, tuple[int, int]]:
 def main() -> None:
     warnings = bootstrap.prepare()
     log_file = logging_setup.setup("manager")
-    logger.info("管理器启动，日志：{}", log_file)
+    logger.info("管理器启动，日志：%s", log_file)
     for warning in warnings:
         logger.warning(warning)
 
@@ -86,7 +88,7 @@ def _relaunch() -> None:
             close_fds=True,
         )
     except OSError as error:
-        logger.error("重启失败：{}", error)
+        logger.error("重启失败：%s", error)
         bootstrap.info(i18n.t("about.restart_failed", error=error), i18n.t("manager.title"))
 
 
@@ -118,6 +120,6 @@ def _run() -> ManagerApi | None:
     api.attach(window)
     window.events.closing += api.close
 
-    logger.info("窗口已创建：{}×{}", width, height)
+    logger.info("窗口已创建：%s×%s", width, height)
     webview.start()
     return api

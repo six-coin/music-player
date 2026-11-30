@@ -6,13 +6,12 @@
 
 from __future__ import annotations
 
+import logging
 import random
 import threading
 import time
 from pathlib import Path
 from typing import Any
-
-from loguru import logger
 
 from app import i18n, keymap, paths
 from app.core import adaptation
@@ -37,6 +36,8 @@ from app.system import atomic, launcher
 from app.system import theme as theme_tool
 from app.system.media_server import MediaServer
 from app.ui.player.pomodoro_api import PomodoroApiMixin
+
+logger = logging.getLogger(__name__)
 
 STATE_VERSION = 1
 PICK_LIMIT = 200
@@ -126,7 +127,7 @@ class PlayerApi(PomodoroApiMixin):
             logger.exception("备份损坏的设置文件失败")
             return
         self.warnings.append(f"设置文件已损坏，备份为 {backup.name}，本次使用默认值")
-        logger.warning("设置文件已损坏，备份为 {}", backup.name)
+        logger.warning("设置文件已损坏，备份为 %s", backup.name)
 
     def _load_state(self) -> None:
         if not self.state_path.exists():
@@ -298,7 +299,7 @@ class PlayerApi(PomodoroApiMixin):
             current = self.session.current_md5
             if isinstance(md5, str) and md5 == current:
                 self._failed.add(md5)
-                logger.warning("播放失败：{}（{}）", md5, reason)
+                logger.warning("播放失败：%s（%s）", md5, reason)
                 self.session.note(FAILED, md5)
                 self.session.on_failed(md5)
                 self._after_change()
@@ -523,7 +524,7 @@ class PlayerApi(PomodoroApiMixin):
         try:
             self.stats.mark_auto_skipped(playlist_uid, md5)
         except Exception:  # 统计写不进去也要继续播
-            logger.exception("记录自动跳过失败：{}", md5)
+            logger.exception("记录自动跳过失败：%s", md5)
             return
         entry = self._records.setdefault(md5, SongStats())
         entry.auto_skipped += 1
@@ -572,7 +573,7 @@ class PlayerApi(PomodoroApiMixin):
         try:
             self.stats.record(playlist_uid or "", md5, skipped, params.window)
         except Exception:  # 统计是附加物，不能拦住播放
-            logger.exception("统计写入失败：{}", md5)
+            logger.exception("统计写入失败：%s", md5)
             return
         entry = self._records.setdefault(md5, SongStats())
         entry.records = adaptation.push(entry.records, skipped, params.window)
@@ -600,7 +601,7 @@ class PlayerApi(PomodoroApiMixin):
         try:
             self.totals.add(md5)
         except Exception:  # 同上：附加数据写不进去不该打断播放
-            logger.exception("记录总播放次数失败：{}", md5)
+            logger.exception("记录总播放次数失败：%s", md5)
 
     def _reload_records(self) -> None:
         self._reload_records_for(self.session.playlist_uid or "")

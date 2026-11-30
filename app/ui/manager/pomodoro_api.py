@@ -7,12 +7,12 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from pathlib import Path
 from typing import Any
 
 import webview
-from loguru import logger
 
 from app import i18n, paths
 from app.core import pomodoro_media
@@ -33,6 +33,8 @@ from app.core.pomodoro import (
 from app.core.pomodoro_sessions import SessionLog
 from app.errors import ActionError, DataError
 from app.ui.media import MediaHub
+
+logger = logging.getLogger(__name__)
 
 POMODORO_KINDS = ("pomodoro", "duration_mode", "background", "ring", "environment")
 #: 番茄分区里可以被「选中」的全部类型，含总览。
@@ -216,7 +218,7 @@ class PomodoroApiMixin:
         try:
             return self._pomo_media.url(path.parent, path.name)
         except OSError:
-            logger.exception("番茄钟媒体服务不可用：{}", path)
+            logger.exception("番茄钟媒体服务不可用：%s", path)
             return ""
 
     # ---------- 选择 ----------
@@ -350,7 +352,7 @@ class PomodoroApiMixin:
                 try:
                     paths.data_path(record.file).unlink(missing_ok=True)
                 except OSError:
-                    logger.exception("删除番茄钟资源文件失败：{}", record.file)
+                    logger.exception("删除番茄钟资源文件失败：%s", record.file)
             if self.selection and self.selection.get("uid") == uid:
                 self.selection = {"kind": "pomodoro_overview", "uid": ""}
             return self._snapshot()
@@ -385,7 +387,7 @@ class PomodoroApiMixin:
                 file_types=ASSET_FILTERS[kind],
             )
         except Exception as error:
-            logger.error("打开番茄钟文件对话框失败：{}", error)
+            logger.error("打开番茄钟文件对话框失败：%s", error)
             return {"path": ""}
         if not result:
             return {"path": ""}
@@ -456,7 +458,7 @@ class PomodoroApiMixin:
                     pomodoro_media.SegmentOptions.from_dict(options),
                 )
         except Exception as error:  # 单个资源失败要让进度框能退出
-            logger.warning("番茄钟资源导入失败：{}（{}）", source, error)
+            logger.warning("番茄钟资源导入失败：%s（%s）", source, error)
             self._finish_task(task_id, error=f"{source.name}：{error}")
             return
         with self._lock:

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import logging
 import mimetypes
 import secrets
 import threading
@@ -14,7 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from loguru import logger
+logger = logging.getLogger(__name__)
+
 
 CHUNK = 64 * 1024
 
@@ -133,7 +135,7 @@ class MediaServer:
             daemon=True,
         )
         self._thread.start()
-        logger.info("媒体服务已启动：127.0.0.1:{}", self.port)
+        logger.info("媒体服务已启动：127.0.0.1:%s", self.port)
 
     def url(self, name: str) -> str:
         self.start()

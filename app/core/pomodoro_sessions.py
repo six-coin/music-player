@@ -10,17 +10,18 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
-from loguru import logger
 
 from app import paths
 from app.errors import ConfigError, DataError
 from app.models import _integer, _text, is_md5
 from app.system import atomic
 from app.system.filelock import exclusive
+
+logger = logging.getLogger(__name__)
 
 POMODORO_SESSION_VERSION = 1
 
@@ -91,7 +92,7 @@ class SessionLog:
             raw = atomic.read_json(self.path)
         except ConfigError as error:
             # 记录是附加物：读不出来就当没有，不备份也不拦住程序。
-            logger.warning("番茄钟播放记录读不出来：{}", error)
+            logger.warning("番茄钟播放记录读不出来：%s", error)
             warnings.append(f"番茄钟播放记录已跳过（{error}）")
             self.records = records
             self._signature = self._stat_signature()

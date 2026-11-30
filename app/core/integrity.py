@@ -9,11 +9,10 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from typing import Any
-
-from loguru import logger
 
 from app import paths
 from app.core.importer import file_md5
@@ -21,6 +20,8 @@ from app.core.library import Library
 from app.core.playlists import PlaylistStore
 from app.core.stats import StatsStore
 from app.system import ffmpeg, recycle
+
+logger = logging.getLogger(__name__)
 
 FIXABLE = ("orphan_file", "broken_reference", "stats_residue")
 
@@ -389,7 +390,7 @@ def _fix_stats(library: Library, playlists: PlaylistStore | None, stats: StatsSt
                 file.unlink()
                 fixed += 1
             except OSError as error:
-                logger.error("删除多余统计文件失败：{}", error)
+                logger.error("删除多余统计文件失败：%s", error)
             continue
         fixed += stats.prune(uid, set(library.musics))
     return fixed

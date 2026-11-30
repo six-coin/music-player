@@ -6,18 +6,19 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
-from loguru import logger
 
 from app import paths
 from app.core.adaptation import push, sanitize, skip_rate
 from app.errors import ConfigError
 from app.system import atomic
 from app.system.filelock import exclusive
+
+logger = logging.getLogger(__name__)
 
 STATS_VERSION = 1
 
@@ -128,7 +129,7 @@ class StatsStore:
                 path.unlink(missing_ok=True)
                 return True
             except OSError:
-                logger.error("删除统计文件失败：{}", path)
+                logger.error("删除统计文件失败：%s", path)
                 return False
 
     def clear_all(self) -> int:
@@ -143,7 +144,7 @@ class StatsStore:
                     file.unlink()
                     removed += 1
                 except OSError:
-                    logger.error("删除统计文件失败：{}", file)
+                    logger.error("删除统计文件失败：%s", file)
         return removed
 
     def move_key(self, playlist_uid: str, old_md5: str, new_md5: str, window: int) -> bool:

@@ -5,7 +5,6 @@ description = "A local music library manager plus two players: the manager impor
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "loguru>=0.7",
     "python-vlc>=3.0",
     "pywebview>=5.0",
 ]

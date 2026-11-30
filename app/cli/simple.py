@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import random
 import sys
@@ -17,8 +18,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Protocol
-
-from loguru import logger
 
 from app import bootstrap, i18n, keymap, logging_setup, paths
 from app.cli import console, render
@@ -36,6 +35,8 @@ from app.settings import SettingsStore
 from app.settings import defaults as settings_defaults
 from app.system import vlc
 from app.system.single_instance import SingleInstance
+
+logger = logging.getLogger(__name__)
 
 INSTANCE_NAME = "MusicPlayerSimple"
 POLL_MS = 120
@@ -122,21 +123,21 @@ class Session:
     def _play(self, md5: str, index: int, total: int) -> tuple[Outcome, float]:
         music = self._deps.library.find_music(md5)
         if music is None:
-            logger.warning("歌曲不在库里，跳过：{}", md5)
+            logger.warning("歌曲不在库里，跳过：%s", md5)
             return Outcome.FAILED, 0.0
         path = paths.music_path(md5, music.ext)
         if not path.exists():
-            logger.warning("音频文件缺失，跳过：{}", path)
+            logger.warning("音频文件缺失，跳过：%s", path)
             return Outcome.FAILED, 0.0
 
         self._deps.screen.show(self._state(music, index, total), self._warning)
         started_at = self._deps.clock()
         try:
             if not self._deps.player.play(path):
-                logger.warning("播放失败，跳过：{}", path)
+                logger.warning("播放失败，跳过：%s", path)
                 return Outcome.FAILED, 0.0
         except Exception:  # 单曲失败不该让整个程序退出（见 plan_simple §6）
-            logger.exception("播放失败，跳过：{}", path)
+            logger.exception("播放失败，跳过：%s", path)
             return Outcome.FAILED, 0.0
 
         started = False
@@ -166,7 +167,7 @@ class Session:
             elif started and now - last_playing >= END_GRACE_SECONDS:
                 return Outcome.PLAYED, now - started_at
             elif not started and now - started_at >= START_TIMEOUT_SECONDS:
-                logger.warning("等了 {} 秒仍未出声，跳过：{}", START_TIMEOUT_SECONDS, path)
+                logger.warning("等了 %s 秒仍未出声，跳过：%s", START_TIMEOUT_SECONDS, path)
                 self._stop()
                 return Outcome.FAILED, now - started_at
 
@@ -206,7 +207,7 @@ class Session:
         try:
             self._records = self._deps.stats.load(self._uid)
         except AppError as error:
-            logger.error("读取统计失败，本轮按没有记录处理：{}", error)
+            logger.error("读取统计失败，本轮按没有记录处理：%s", error)
             self._records = {}
 
     def _records_for(self, md5: str) -> str:
@@ -218,11 +219,11 @@ class Session:
             return False
         if not adaptation.should_skip(self._records_for(md5), self._params, self._deps.rng):
             return False
-        logger.info("自适应跳过：{}", md5)
+        logger.info("自适应跳过：%s", md5)
         try:
             self._deps.stats.mark_auto_skipped(self._uid, md5)
         except Exception:  # 统计写不进去也要继续播（见 plan_simple §6）
-            logger.exception("记录自动跳过失败：{}", md5)
+            logger.exception("记录自动跳过失败：%s", md5)
         return True
 
     def _remember(self, md5: str, outcome: Outcome, seconds: float) -> None:
@@ -248,13 +249,13 @@ class Session:
         try:
             totals.add(md5)
         except Exception:  # 附加数据写不进去不该打断播放
-            logger.exception("记录总播放次数失败：{}", md5)
+            logger.exception("记录总播放次数失败：%s", md5)
 
     def _record(self, md5: str, skipped: bool) -> None:
         try:
             self._deps.stats.record(self._uid, md5, skipped, self._params.window)
         except Exception:  # 同上：统计是附加物，不能拦住播放
-            logger.exception("统计写入失败：{}", md5)
+            logger.exception("统计写入失败：%s", md5)
             return
         entry = self._records.get(md5) or SongStats()
         entry.records = adaptation.push(entry.records, skipped, self._params.window)
@@ -276,7 +277,7 @@ def main() -> int:
 
     log_file = logging_setup.setup("simple")
     _install_excepthook()
-    logger.info("simple 启动，日志：{}", log_file)
+    logger.info("simple 启动，日志：%s", log_file)
     for warning in warnings:
         logger.warning(warning)
 
@@ -314,7 +315,7 @@ def _run(log_file: Path) -> int:
         playlist = playlists.default()
         content = playlists.resolve(playlist.uid, library)
     except AppError as error:
-        logger.error("读取音乐库或歌单失败：{}", error)
+        logger.error("读取音乐库或歌单失败：%s", error)
         _say(i18n.t("simple.load_failed", error=error))
         _wait_key()
         return 1
@@ -338,7 +339,7 @@ def _run(log_file: Path) -> int:
     try:
         player.open()
     except vlc.VlcUnavailable as error:
-        logger.error("VLC 无法初始化：{}", error)
+        logger.error("VLC 无法初始化：%s", error)
         _say(i18n.t("simple.vlc_init_failed", error=error, url=vlc.DOWNLOAD_URL))
         _wait_key()
         return 1
@@ -346,9 +347,9 @@ def _run(log_file: Path) -> int:
     def on_close() -> None:
         logger.info("控制台被关闭，停止播放")
         player.stop()
-        logger.complete()
+        logging_setup.flush()
 
-    logger.info("开始播放：歌单 {}，共 {} 首，模式 {}", playlist.uid, len(songs), order)
+    logger.info("开始播放：歌单 %s，共 %s 首，模式 %s", playlist.uid, len(songs), order)
     try:
         with console.ConsoleSession(on_close=on_close):
             session = Session(
@@ -373,7 +374,7 @@ def _run(log_file: Path) -> int:
     finally:
         player.close()
         screen.clear()
-        logger.info("simple 退出，日志：{}", log_file)
+        logger.info("simple 退出，日志：%s", log_file)
 
 
 def _bind_keys(settings: SettingsStore) -> tuple[str, str]:
@@ -388,7 +389,7 @@ def _bind_keys(settings: SettingsStore) -> tuple[str, str]:
     for action, name in ((Action.SKIP, "skip"), (Action.QUIT, "quit")):
         wanted = keymap.normalize(table.get(name))
         if wanted and wanted != resolved[action]:
-            logger.warning("快捷键 {} 在控制台里读不到，{} 改用 {}", wanted, name, resolved[action])
+            logger.warning("快捷键 %s 在控制台里读不到，%s 改用 %s", wanted, name, resolved[action])
     return keymap.pretty(resolved[Action.SKIP]), keymap.pretty(resolved[Action.QUIT])
 
 
@@ -397,7 +398,7 @@ def _load_settings() -> tuple[SettingsStore, list[str]]:
     try:
         warnings = store.load()
     except Exception as error:  # 字段类型全错时夹取会抛，不能让设置把启动拦下
-        logger.error("读取设置失败，改用默认值：{}", error)
+        logger.error("读取设置失败，改用默认值：%s", error)
         store.data = settings_defaults()
         store.apply_log_settings()
         return store, [f"{i18n.t('simple.settings_warning')}：{error}"]
@@ -409,11 +410,11 @@ def _probe_vlc() -> bool:
     try:
         version = vlc.probe()
     except vlc.VlcUnavailable as error:
-        logger.error("VLC 不可用：{}", error)
+        logger.error("VLC 不可用：%s", error)
         _say(i18n.t("simple.vlc_missing", url=vlc.DOWNLOAD_URL))
         _wait_key()
         return False
-    logger.info("VLC 版本：{}", version)
+    logger.info("VLC 版本：%s", version)
     return True
 
 
@@ -445,7 +446,9 @@ def _install_excepthook() -> None:
     def hook(exc_type, exc_value, exc_traceback) -> None:
         if issubclass(exc_type, KeyboardInterrupt):
             return
-        logger.opt(exception=(exc_type, exc_value, exc_traceback)).critical("未捕获的异常")
+        logger.critical(
+            "未捕获的异常", exc_info=(exc_type, exc_value, exc_traceback)
+        )
         print(f"\n[simple] {i18n.t('simple.crashed_console', error=exc_value)}")
 
     sys.excepthook = hook

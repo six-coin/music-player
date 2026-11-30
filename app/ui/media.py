@@ -7,11 +7,12 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
-from loguru import logger
-
 from app.system.media_server import MediaServer
+
+logger = logging.getLogger(__name__)
 
 
 class MediaHub:

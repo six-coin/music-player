@@ -10,13 +10,12 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-
-from loguru import logger
 
 from app import paths
 from app.core.adaptation import Params, effective
@@ -29,6 +28,8 @@ from app.core.totals import TotalStore
 from app.errors import ActionError
 from app.models import AUDIO_EXTS, Music
 from app.system import ffmpeg, recycle
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -167,13 +168,13 @@ def apply_replacement(
             if stats.move_key(playlist.uid, old_md5, prepared.md5, window):
                 stats_changed += 1
         except Exception:  # 统计不是关键数据，失败不阻断换源
-            logger.exception("迁移统计失败：{}", playlist.uid)
+            logger.exception("迁移统计失败：%s", playlist.uid)
 
     if totals is not None:
         try:
             totals.move_key(old_md5, prepared.md5)
         except Exception:  # 同上：总播放次数也是附加物
-            logger.exception("迁移总播放次数失败：{}", old_md5)
+            logger.exception("迁移总播放次数失败：%s", old_md5)
 
     old_path = paths.music_path(old_md5, old_ext)
     recycled = recycle.recycle_as(old_path, f"{sanitize_filename(title)}（旧源）")

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import threading
@@ -14,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import webview
-from loguru import logger
 
 from app import i18n, keymap, paths
 from app import version as version_module
@@ -56,6 +56,8 @@ from app.ui.manager.pomodoro_api import (
     make_session_log,
     make_store,
 )
+
+logger = logging.getLogger(__name__)
 
 SECTIONS = ("overview", "songs", "playlists", "tags", "authors", "pomodoro", "settings")
 RECENT_LIMIT = 5
@@ -155,7 +157,7 @@ class ManagerApi(PomodoroApiMixin):
                 self.library.save()
                 self.playlists.save()
         except Exception as error:  # 关闭时保存失败不该挡住窗口退出
-            logger.error("退出前保存失败：{}", error)
+            logger.error("退出前保存失败：%s", error)
         if self._media is not None:
             self._media.stop()
             self._media = None
@@ -168,7 +170,7 @@ class ManagerApi(PomodoroApiMixin):
         try:
             self._window.set_title(i18n.t("manager.title"))
         except Exception as error:
-            logger.debug("修改窗口标题失败：{}", error)
+            logger.debug("修改窗口标题失败：%s", error)
 
     # ---------- 读取 ----------
 
@@ -999,7 +1001,7 @@ class ManagerApi(PomodoroApiMixin):
             except PlaylistCycleError as error:
                 return {"ok": False, "message": self._cycle_message(error), "items": []}
             except Exception as error:
-                logger.error("解析歌单失败：{}（{}）", uid, error)
+                logger.error("解析歌单失败：%s（%s）", uid, error)
                 return {"ok": False, "message": f"解析歌单失败：{error}", "items": []}
             missing = set(self.library.missing_files())
             tag_issues = set(self.library.tag_violations())
@@ -1053,7 +1055,7 @@ class ManagerApi(PomodoroApiMixin):
             except PlaylistCycleError as error:
                 return {"ok": False, "message": self._cycle_message(error), "rows": []}
             except Exception as error:
-                logger.error("解析歌单失败：{}（{}）", uid, error)
+                logger.error("解析歌单失败：%s（%s）", uid, error)
                 return {"ok": False, "message": f"解析歌单失败：{error}", "rows": []}
 
             summary = self.stats.summary(uid)
@@ -1160,7 +1162,7 @@ class ManagerApi(PomodoroApiMixin):
                 file_types=AUDIO_FILTER,
             )
         except Exception as error:
-            logger.error("打开文件对话框失败：{}", error)
+            logger.error("打开文件对话框失败：%s", error)
             return []
         if not result:
             return []
@@ -1257,7 +1259,7 @@ class ManagerApi(PomodoroApiMixin):
             try:
                 prepared = prepare_import(path, True)
             except Exception as error:  # 单个文件失败不打断整批
-                logger.warning("导入准备失败：{}（{}）", path, error)
+                logger.warning("导入准备失败：%s（%s）", path, error)
                 self._record_import_error(task_id, f"{path.name}：{error}", index)
                 continue
 
@@ -1271,7 +1273,7 @@ class ManagerApi(PomodoroApiMixin):
                         prepared, self.library, entry.get("title"), entry.get("authors")
                     )
                 except Exception as error:
-                    logger.exception("导入提交失败：{}", path)
+                    logger.exception("导入提交失败：%s", path)
                     task["errors"].append(f"{path.name}：导入失败（{error}）")
                 else:
                     if outcome.error:
@@ -1485,7 +1487,7 @@ class ManagerApi(PomodoroApiMixin):
                 webview.FOLDER_DIALOG, directory=str(_export_start_dir())
             )
         except Exception as error:
-            logger.error("打开导出目录对话框失败：{}", error)
+            logger.error("打开导出目录对话框失败：%s", error)
             return None
         if not result:
             return None
@@ -1536,7 +1538,7 @@ class ManagerApi(PomodoroApiMixin):
             os.startfile(str(path))
             return {"ok": True}
         except (OSError, AttributeError) as error:  # 非 Windows 上没有 os.startfile
-            logger.error("打开目录失败：{}（{}）", path, error)
+            logger.error("打开目录失败：%s（%s）", path, error)
             return {"ok": False, "message": f"无法打开目录：{error}"}
 
     def open_data_dir(self) -> dict[str, Any]:
@@ -1764,7 +1766,7 @@ class ManagerApi(PomodoroApiMixin):
         try:
             self._window.destroy()
         except Exception as error:  # 窗口已经没了就当关掉了
-            logger.debug("关闭窗口失败：{}", error)
+            logger.debug("关闭窗口失败：%s", error)
 
     def browse_folder(self) -> dict[str, Any]:
         if self._window is None:
@@ -1774,7 +1776,7 @@ class ManagerApi(PomodoroApiMixin):
                 webview.FOLDER_DIALOG, directory=str(paths.PROGRAM_DIR)
             )
         except Exception as error:
-            logger.error("打开目录对话框失败：{}", error)
+            logger.error("打开目录对话框失败：%s", error)
             return {"path": ""}
         if not result:
             return {"path": ""}
