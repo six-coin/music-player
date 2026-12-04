@@ -22,8 +22,12 @@
 
 ```
 Music Player/
-├─ manager.pyw / player.pyw / simple.py     入口薄壳：塞 sys.path、延迟导入、调 main()
+├─ manager.bat / player.bat / simple.bat    启动（根目录只有 .bat，没有可双击的 .py/.pyw）
 ├─ app/
+│  ├─ entries/                              入口薄壳：塞 sys.path、设任务栏身份、调 main()
+│  │  ├─ manager.pyw
+│  │  ├─ player.pyw
+│  │  └─ simple.py
 │  ├─ paths.py                              全部绝对路径的唯一来源
 │  ├─ errors.py                             异常类型（AppError 基类 + 4 个子类）
 │  ├─ models.py                             数据结构、归一化、字段校验
@@ -103,10 +107,24 @@ Music Player/
 - 三个入口各持一个 `Local\MusicPlayer*` 互斥量。管理器与播放器重复启动时**只**把已有窗口提到前面（提不到也不弹框）；`simple.py` 没有窗口，重复启动打印一行说明后退出。
 - 管理器设置页的「立即重启」走「关窗 → 释放锁 → 拉新进程」：数据目录的搬迁只发生在启动早期，重开窗口搬不动。
 
+### 任务栏身份（AppUserModelID）
+
+Windows 按 AppUserModelID 分组任务栏按钮。`.venv\Scripts\pythonw.exe` 只是一个 256 KB 的
+venv 重定向器，五个工具里那份文件逐字节相同，真正跑界面的是同一个
+`D:\Program Files\Python311\pythonw.exe`；不设显式身份时，五个程序的窗口会被并成一个按钮。
+
+`app/system/appid.py` 的 `claim(entry)` 把身份设成 `SixCoin.MusicPlayer.<入口>.<pid>`：
+
+- `manager.pyw` 与 `player.pyw` 在模块**顶层**各调一次，早于 `bootstrap`、
+  `logging_setup`、`webview.create_window` 以及任何 MessageBox。设过之后本进程再改无效。
+- 进程号让每个实例各占一个按钮；带进程号的身份不能固定到任务栏。本项目不需要固定。
+- `simple.py` 是控制台入口，没有窗口，不设。
+- 调用失败静默跳过，最坏结果是回到「所有 Python 程序并成一个按钮」的老样子。
+
 ## 3. 分层与依赖方向
 
 ```
-manager.pyw   player.pyw   simple.py          入口
+manager.pyw   player.pyw   simple.py          （app/entries/ 下的入口）
       │            │           │
       ▼            ▼           ▼
  ui/manager    ui/player     cli/simple        界面层
@@ -467,6 +485,7 @@ uv run ruff format --check .
 20. 番茄钟的播放记录只追加：走完一轮写一条，中途退出但专注超过 `record_minutes` 也写一条；记录里只存番茄钟 uid，不存名称快照，也没有「完整」标记。
 21. 临时提示只走底部那条状态栏（`.toast-root` 里的 `.toast`）：管理器与播放器用的是同一套颜色、尺寸与堆叠规则——最多三条、新的从下面进来、旧的往上挪一格、满了先让最老的一边飘走一边渐隐。播放器原来那条顶部琥珀色 `notice` 已经并入这里，别再单独造一种提示。
 21. 番茄钟换段先结算最后一首：后面还有放同一张歌单的段就一首都不记（下一段接着放，计时器续上）；是最后一段才按歌单的 `skip_seconds` 判一次，不够阈值什么都不记。
+22. 有窗口的入口在创建任何窗口之前调用 `appid.claim(<入口>)`；设置晚了任务栏会并成一个按钮，而且一个进程只能设一次。
 
 ## 13. 偏离标准
 

@@ -355,9 +355,11 @@ LOCALES_DIR = PACKAGE_DIR / "locales"
 UI_MANAGER_DIR = PACKAGE_DIR / "ui" / "manager"
 UI_PLAYER_DIR = PACKAGE_DIR / "ui" / "player"
 
-MANAGER_ENTRY = PROGRAM_DIR / "manager.pyw"
-PLAYER_ENTRY = PROGRAM_DIR / "player.pyw"
-SIMPLE_ENTRY = PROGRAM_DIR / "simple.py"
+ENTRIES_DIR = PACKAGE_DIR / "entries"
+
+MANAGER_ENTRY = ENTRIES_DIR / "manager.pyw"
+PLAYER_ENTRY = ENTRIES_DIR / "player.pyw"
+SIMPLE_ENTRY = ENTRIES_DIR / "simple.py"
 PYTHONW = PROGRAM_DIR / ".venv" / "Scripts" / "pythonw.exe"
 PYTHON = PROGRAM_DIR / ".venv" / "Scripts" / "python.exe"
 

@@ -34,6 +34,8 @@ Moving to another machine: copy the program folder and run `setup.bat` there onc
 
 Each program allows a single instance. Double-clicking again while one is open shows "already running" and exits; no second window appears.
 
+Only the `.bat` files above are supported: the thin entry shells live in `app\entries\` (`manager.pyw` / `player.pyw` / `simple.py`); **do not double-click them** — that would run them with whatever Python is registered on the system, where the dependencies may not exist.
+
 On the **first run**, whichever entry point you double-click opens the manager instead: pick the interface language (the Windows UI language by default, English when there is no matching locale; the whole dialog switches the moment you change it), then read the manual. If you started `player.bat` or `simple.bat`, one extra note explains that the manager is what just opened. Close it and start your original entry point again when you are done.
 
 Closing the window quits. Next time the manager opens on the overview, and the player returns to the last playlist and position, paused.
@@ -357,8 +359,7 @@ The program folder holds code and documentation; runtime files live in system fo
 ```
 Music Player\
 ├─ manager.bat / player.bat / simple.bat / setup.bat
-├─ manager.pyw / player.pyw / simple.py      thin entry points
-├─ app\                                      all code
+├─ app\                                      all code (the thin entry shells live in app\entries\)
 │  ├─ core\                                  pure logic
 │  ├─ system\                                OS integration
 │  ├─ cli\                                   Simple Player UI
