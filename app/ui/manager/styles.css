@@ -1530,6 +1530,27 @@ input[type="checkbox"]:disabled {
   border-top: 1px solid var(--border-soft);
 }
 
+.filter-row.is-weighted {
+  /* 手柄 · 权重 · 对象 · 取值 · 删除 */
+  grid-template-columns: 16px 116px 92px minmax(0, 1fr) auto;
+}
+
+.filter-weight {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.filter-weight-input {
+  width: 68px;
+  padding-left: 8px;
+  padding-right: 6px;
+  text-align: right;
+}
+
 .filter-tools {
   display: flex;
   gap: 1px;
@@ -3064,11 +3085,41 @@ input[type="checkbox"]:disabled {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
+  /* 展开时箭头朝上（点它收起），折叠时朝下（点它展开）。 */
+  transform: rotate(-90deg);
   transition: transform 0.15s var(--ease);
 }
 
 .pomo-chevron.is-collapsed {
-  transform: rotate(-90deg);
+  transform: rotate(90deg);
+}
+
+/* 重新渲染会换掉 SVG 节点，transition 抓不到前后两帧；折叠切换时给新节点
+   加一段从旧方向转到新方向的动画，箭头就会平滑地上下翻转。 */
+@keyframes pomo-chevron-turn-up {
+  from {
+    transform: rotate(90deg);
+  }
+  to {
+    transform: rotate(-90deg);
+  }
+}
+
+@keyframes pomo-chevron-turn-down {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(90deg);
+  }
+}
+
+.pomo-chevron.is-turning-up {
+  animation: pomo-chevron-turn-up 0.22s var(--ease);
+}
+
+.pomo-chevron.is-turning-down {
+  animation: pomo-chevron-turn-down 0.22s var(--ease);
 }
 
 .pomo-group-name {
@@ -3231,18 +3282,53 @@ input[type="checkbox"]:disabled {
 .pomo-seg-list {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.pomo-round {
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.pomo-round-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  margin-bottom: 6px;
+}
+
+.pomo-round-title {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pomo-round-remove {
+  color: var(--muted);
+}
+
+.pomo-round-remove:hover {
+  color: var(--red, #c0392b);
+}
+
+.pomo-round-rows {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
 }
 
 .pomo-seg-row {
   display: grid;
-  grid-template-columns: 22px 52px minmax(0, 1fr) 36px 30px;
+  grid-template-columns: 52px minmax(0, 1fr) 36px;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
-  background: var(--surface-sunken);
+  background: var(--surface);
 }
 
 .pomo-seg-type {

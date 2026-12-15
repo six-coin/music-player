@@ -228,7 +228,7 @@ def test_rhythm_preferences_survive_a_reload(tmp_path):
 def test_descriptions_roundtrip(tmp_path):
     first = PomodoroStore(tmp_path / "pomodoro.json")
     first.load()
-    mode = first.create_mode("慢", [40, 10])
+    mode = first.create_mode("慢", [40, 10, 40])
     first.update_mode(mode.uid, {"description": "上午用"})
     background = Background(
         uid=new_uid(),
@@ -311,3 +311,13 @@ def test_record_minutes_preference_roundtrip_and_clamp(tmp_path):
     assert second.record_minutes == 0
     second.set_preferences({"record_minutes": 999})
     assert second.record_minutes == 180
+
+
+def test_duration_mode_requires_odd_segments(tmp_path):
+    store = PomodoroStore(tmp_path / "pomodoro.json")
+    store.load()
+    with pytest.raises(DataError):
+        store.create_mode("偶数", [25, 5])
+    with pytest.raises(DataError):
+        store.create_mode("偶数", [25, 5, 25, 5])
+    assert store.create_mode("奇数", [25, 5, 25]).segments == [25, 5, 25]

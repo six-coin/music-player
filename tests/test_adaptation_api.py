@@ -18,6 +18,9 @@ def test_probability_matches_formula(tmp_path, music_factory):
     api.library.upsert_music(music_factory("a"))
     api.library.save()
     playlist = api.playlists.default()
+    source = api.playlists.create("来源", "manual")
+    source.entries = ["a" * 32]
+    api.playlists.set_default_source(source.uid)
     # 100 条记录里跳过 50 次：0.95 × 50/100 = 0.475
     api.stats.save(playlist.uid, {"a" * 32: SongStats(records="1" * 50 + "0" * 50)})
 
@@ -36,6 +39,9 @@ def test_min_plays_keeps_probability_at_zero(tmp_path, music_factory):
     api.library.upsert_music(music_factory("a"))
     api.library.save()
     playlist = api.playlists.default()
+    source = api.playlists.create("来源", "manual")
+    source.entries = ["a" * 32]
+    api.playlists.set_default_source(source.uid)
     api.stats.save(playlist.uid, {"a" * 32: SongStats(records="1" * 10)})
 
     row = api.get_playlist_stats(playlist.uid)["rows"][0]
@@ -101,6 +107,7 @@ def test_music_stats_uses_default_playlist_only(tmp_path, music_factory):
     default = api.playlists.default()
     other = api.playlists.create("另一个", "manual")
     other.entries = ["a" * 32]
+    api.playlists.set_default_source(other.uid)
     api.stats.save(default.uid, {"a" * 32: SongStats(records="1" * 50 + "0" * 50, auto_skipped=2)})
     api.stats.save(other.uid, {"a" * 32: SongStats(records="0" * 10)})
 
@@ -120,8 +127,9 @@ def test_music_stats_reports_when_not_in_default_playlist(tmp_path, music_factor
     api.library.upsert_music(music_factory("a"))
     api.library.upsert_music(music_factory("b"))
     api.library.save()
-    default = api.playlists.default()
-    default.filters = [Filter(mode="include", target="music", values=["b" * 32])]
+    source = api.playlists.create("来源", "filter")
+    source.filters = [Filter(mode="include", target="music", values=["b" * 32])]
+    api.playlists.set_default_source(source.uid)
     api.playlists.save()
 
     data = api.get_music_stats("a" * 32)

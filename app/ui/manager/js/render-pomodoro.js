@@ -172,6 +172,11 @@ function renderPomodoroNav() {
       '<button class="pomo-group-toggle" type="button" data-pomo-toggle="' + esc(group.kind) +
       '" aria-expanded="' + (collapsed ? "false" : "true") + '">' +
       '<svg class="pomo-chevron' + (collapsed ? " is-collapsed" : "") +
+      (state.pomoChevronTurn === group.kind
+        ? collapsed
+          ? " is-turning-down"
+          : " is-turning-up"
+        : "") +
       '" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5l7 7-7 7"/></svg>' +
       '<span class="pomo-group-name">' + esc(group.label) + "</span>" +
       '<span class="pomo-group-count">' + group.items.length + "</span></button>" +
@@ -186,6 +191,7 @@ function renderPomodoroNav() {
       "</div>";
   });
   setPaneHTML(host, html);
+  state.pomoChevronTurn = null;
 }
 
 /* ---------- 详情入口 ---------- */
@@ -570,23 +576,46 @@ function pomodoroStatsCard(stats) {
 
 /* ---------- 时长模式详情 ---------- */
 
+function pomoModeSegmentRow(index, minutes, focus) {
+  return (
+    '<div class="pomo-seg-row" data-pomo-segment-row="1" data-pomo-segment="' + index + '">' +
+    '<span class="pomo-seg-type' + (focus ? " is-focus" : "") + '">' +
+    esc(T(focus ? "pomodoro.mode.focus" : "pomodoro.mode.rest")) + "</span>" +
+    '<input class="input pomo-seg-input" type="number" min="1" max="180" step="1" value="' +
+    minutes + '" data-pomo-segment-minutes="' + index + '">' +
+    '<span class="pomo-seg-unit">' + esc(T("pomodoro.mode.minutes")) + "</span>" +
+    "</div>"
+  );
+}
+
+/* 时长模式只支持奇数段：每一轮是「专注 + 休息」，最后一轮只有专注。
+   顺序固定交替，拖拽手柄没有意义，所以这里按轮分组：整轮增删、每段改分钟数。 */
 function pomodoroModeMarkup(mode) {
-  const rows = mode.segments
-    .map(function (minutes, index) {
-      const focus = index % 2 === 0;
-      return (
-        '<div class="pomo-seg-row" data-pomo-segment-row="1" data-pomo-segment="' + index + '">' +
-        '<span class="grip drag-grip" data-pomo-segment-grip="1" aria-hidden="true">⋮⋮</span>' +
-        '<span class="pomo-seg-type' + (focus ? " is-focus" : "") + '">' +
-        esc(T(focus ? "pomodoro.mode.focus" : "pomodoro.mode.rest")) + "</span>" +
-        '<input class="input pomo-seg-input" type="number" min="1" max="180" step="1" value="' +
-        minutes + '" data-pomo-segment-minutes="' + index + '">' +
-        '<span class="pomo-seg-unit">' + esc(T("pomodoro.mode.minutes")) + "</span>" +
-        '<button class="icon-btn" type="button" data-pomo-remove-segment="' + index +
-        '" aria-label="' + esc(T("action.remove")) + '">×</button></div>'
-      );
-    })
-    .join("");
+  const segments = mode.segments || [];
+  const rounds = Math.max(1, Math.ceil(segments.length / 2));
+  const blocks = [];
+  for (let round = 0; round < rounds; round += 1) {
+    const focusIndex = round * 2;
+    const restIndex = focusIndex + 1;
+    const rows = [pomoModeSegmentRow(focusIndex, segments[focusIndex], true)];
+    if (restIndex < segments.length) {
+      rows.push(pomoModeSegmentRow(restIndex, segments[restIndex], false));
+    }
+    blocks.push(
+      '<div class="pomo-round" data-pomo-round="' + round + '">' +
+        '<div class="pomo-round-head"><span class="pomo-round-title">' +
+        esc(T("pomodoro.mode.round", { index: round + 1 })) + "</span>" +
+        (rounds > 1
+          ? '<button class="icon-btn pomo-round-remove" type="button" data-pomo-remove-round="' +
+            round + '" aria-label="' + esc(T("pomodoro.mode.remove_round")) + '" title="' +
+            esc(T("pomodoro.mode.remove_round")) + '">×</button>'
+          : "") +
+        "</div>" +
+        '<div class="pomo-round-rows">' + rows.join("") + "</div>" +
+        "</div>"
+    );
+  }
+  const canAdd = segments.length + 2 <= 99;
   return (
     pomodoroHeader(
       mode.name,
@@ -609,9 +638,10 @@ function pomodoroModeMarkup(mode) {
     '<section class="card"><div class="card-tools"><h3 class="card-title">' +
     esc(T("pomodoro.mode.segments")) + " · " +
     esc(T("pomodoro.mode.total", { minutes: mode.total_minutes })) +
-    '</h3><button class="btn soft small" type="button" data-pomo-add-segment="1">' +
-    esc(T("pomodoro.mode.add_segment")) + "</button></div>" +
-    '<div class="pomo-seg-list">' + rows + "</div>" +
+    '</h3><button class="btn soft small" type="button" data-pomo-add-round="1"' +
+    (canAdd ? "" : " disabled") + ">" +
+    esc(T("pomodoro.mode.add_round")) + "</button></div>" +
+    '<div class="pomo-seg-list">' + blocks.join("") + "</div>" +
     '<p class="detail-hint">' + esc(T("pomodoro.mode.segments_hint")) + "</p></section>"
   );
 }

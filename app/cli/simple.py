@@ -320,7 +320,8 @@ def _run(log_file: Path) -> int:
         _wait_key()
         return 1
 
-    songs = list(dict.fromkeys(play_order(content, library)))
+    ordered_songs = play_order(content, library)
+    songs = ordered_songs if content.weighted else list(dict.fromkeys(ordered_songs))
     if not songs:
         logger.info("默认歌单为空，退出")
         _say(i18n.t("simple.empty_playlist"))

@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import math
+import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +26,8 @@ PLAYLIST_VERSION = 1
 class PlaylistContent:
     md5s: list[str] = field(default_factory=list)
     ordered: bool = False
+    #: 权重歌单解析出来的是一份允许重复的随机列表，播放器不能去重。
+    weighted: bool = False
 
     def as_set(self) -> set[str]:
         return set(self.md5s)
@@ -35,9 +39,10 @@ def make_default_playlist() -> Playlist:
         uid=new_uid(),
         name=None,
         builtin=True,
-        kind="filter",
+        kind="default",
+        source_uid=None,
         entries=[],
-        filters=[Filter(mode="include", target="all", values=[])],
+        filters=[],
         adaptation=Adaptation(),
         created_at=now,
         updated_at=now,
@@ -90,6 +95,16 @@ class PlaylistStore:
             # 文件里没有可用的默认歌单，新建的那条要立刻落盘：否则每次启动都会
             # 生成一个新的 uid，旧 uid 的统计文件就永远对不上了。
             self.save()
+        else:
+            # 默认歌单指向的来源不存在或本身是内置歌单：清掉悬空引用并落盘。
+            default = self.items[self.default_uid]
+            source = default.source_uid
+            if source is not None:
+                target = self.items.get(source)
+                if target is None or target.builtin:
+                    default.source_uid = None
+                    self.warnings.append("默认歌单的来源歌单不存在，已清空")
+                    self.save()
 
         return list(self.warnings)
 
@@ -141,6 +156,8 @@ class PlaylistStore:
     # ---------- 编辑 ----------
 
     def create(self, name: str, kind: str = "manual") -> Playlist:
+        if kind not in ("manual", "filter", "weighted"):
+            raise DataError(f"歌单类型不合法：{kind}")
         now = int(time.time())
         playlist = Playlist(
             uid=new_uid(),
@@ -148,7 +165,7 @@ class PlaylistStore:
             builtin=False,
             kind=kind,
             entries=[],
-            filters=[Filter()] if kind == "filter" else [],
+            filters=[Filter()] if kind in ("filter", "weighted") else [],
             adaptation=Adaptation(),
             created_at=now,
             updated_at=now,
@@ -185,6 +202,30 @@ class PlaylistStore:
         playlist = self.items.get(uid)
         if playlist is not None:
             playlist.updated_at = int(time.time())
+
+    def set_default_source(self, source_uid: str | None) -> bool:
+        """给默认歌单换一个来源歌单；来源必须是另一个非内置歌单。"""
+        default = self.default()
+        if source_uid in (None, ""):
+            default.source_uid = None
+            default.updated_at = int(time.time())
+            return True
+        if not isinstance(source_uid, str):
+            return False
+        target = self.items.get(source_uid)
+        if target is None or target.builtin or target.uid == default.uid:
+            return False
+        default.source_uid = target.uid
+        default.updated_at = int(time.time())
+        return True
+
+    def set_hidden_in_player(self, uid: str, hidden: bool) -> bool:
+        playlist = self.items.get(uid)
+        if playlist is None or playlist.builtin:
+            return False
+        playlist.hidden_in_player = bool(hidden)
+        playlist.updated_at = int(time.time())
+        return True
 
     # ---------- 换源与删除 ----------
 
@@ -228,14 +269,69 @@ class PlaylistStore:
 
     # ---------- 解析 ----------
 
-    def resolve(self, uid: str, library: Library) -> PlaylistContent:
+    def _source_of(self, playlist: Playlist) -> Playlist | None:
+        if playlist.kind != "default" or not playlist.source_uid:
+            return None
+        target = self.items.get(playlist.source_uid)
+        if target is None or target.builtin:
+            return None
+        return target
+
+    def resolve(
+        self, uid: str, library: Library, rng: random.Random | None = None
+    ) -> PlaylistContent:
         playlist = self.items.get(uid)
         if playlist is None:
             raise DataError(f"歌单不存在：{uid}")
         if playlist.kind == "manual":
             existing = [md5 for md5 in playlist.entries if md5 in library.musics]
             return PlaylistContent(existing, ordered=True)
+        if playlist.kind == "default":
+            # 默认歌单不再自己维护内容：解析结果完全等同它选中的那张歌单。
+            source = self._source_of(playlist)
+            if source is None:
+                return PlaylistContent([], ordered=False)
+            return self.resolve(source.uid, library, rng)
+        if playlist.kind == "weighted":
+            weights = self._resolve_weights(playlist, library, ())
+            chooser = rng or random
+            md5s: list[str] = []
+            for md5, weight in weights.items():
+                if weight <= 0 or md5 not in library.musics:
+                    continue
+                base = math.floor(weight + 1e-9)
+                fraction = weight - base
+                count = base
+                if fraction > 0 and chooser.random() < fraction:
+                    count += 1
+                if count > 0:
+                    md5s.extend([md5] * count)
+            chooser.shuffle(md5s)
+            return PlaylistContent(md5s, ordered=True, weighted=True)
         return PlaylistContent(sorted(self._resolve_set(uid, library, ())), ordered=False)
+
+    def weights(self, uid: str, library: Library) -> dict[str, float]:
+        """权重歌单每首歌累加出来的权重；默认歌单沿用来源歌单的结果。"""
+        playlist = self.items.get(uid)
+        if playlist is None:
+            raise DataError(f"歌单不存在：{uid}")
+        if playlist.kind == "default":
+            source = self._source_of(playlist)
+            return self.weights(source.uid, library) if source is not None else {}
+        if playlist.kind != "weighted":
+            return {}
+        return self._resolve_weights(playlist, library, ())
+
+    def is_weighted(self, uid: str) -> bool:
+        playlist = self.items.get(uid)
+        if playlist is None:
+            return False
+        if playlist.kind == "weighted":
+            return True
+        if playlist.kind == "default":
+            source = self._source_of(playlist)
+            return source is not None and self.is_weighted(source.uid)
+        return False
 
     def _resolve_set(self, uid: str, library: Library, stack: tuple[str, ...]) -> set[str]:
         playlist = self.items.get(uid)
@@ -243,7 +339,35 @@ class PlaylistStore:
             return set()
         if playlist.kind == "manual":
             return {md5 for md5 in playlist.entries if md5 in library.musics}
+        if playlist.kind == "default":
+            if playlist.uid in stack:
+                chain = " → ".join((*stack, playlist.uid))
+                raise PlaylistCycleError(f"歌单存在循环引用：{chain}", (*stack, playlist.uid))
+            source = self._source_of(playlist)
+            if source is None:
+                return set()
+            return self._resolve_set(source.uid, library, (*stack, playlist.uid))
+        if playlist.kind == "weighted":
+            weights = self._resolve_weights(playlist, library, stack)
+            return {md5 for md5, weight in weights.items() if weight > 0}
         return self._resolve_filter(playlist, library, stack)
+
+    def _resolve_weights(
+        self, playlist: Playlist, library: Library, stack: tuple[str, ...]
+    ) -> dict[str, float]:
+        if playlist.uid in stack:
+            chain = " → ".join((*stack, playlist.uid))
+            raise PlaylistCycleError(f"歌单存在循环引用：{chain}", (*stack, playlist.uid))
+        current_stack = (*stack, playlist.uid)
+        weights: dict[str, float] = {}
+        for condition in playlist.filters:
+            weight = float(condition.weight)
+            if weight == 0:
+                continue
+            subset = self._evaluate(condition, library, current_stack)
+            for md5 in subset:
+                weights[md5] = weights.get(md5, 0.0) + weight
+        return {md5: round(weight, 6) for md5, weight in weights.items()}
 
     def _resolve_filter(
         self, playlist: Playlist, library: Library, stack: tuple[str, ...]

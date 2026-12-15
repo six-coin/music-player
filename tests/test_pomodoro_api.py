@@ -17,6 +17,7 @@ from app.ui.player.api import PlayerApi
 
 UID = "d" * 32
 MD5 = "a" * 32
+SOURCE_UID = "c" * 32
 
 
 def write_config(tmp_path: Path) -> None:
@@ -43,11 +44,23 @@ def write_config(tmp_path: Path) -> None:
                 "uid": UID,
                 "name": None,
                 "builtin": True,
-                "kind": "manual",
-                "entries": [MD5],
+                "kind": "default",
+                "source_uid": SOURCE_UID,
+                "entries": [],
                 "filters": [],
                 "adaptation": {"enabled": True},
-            }
+            },
+            {
+                "uid": SOURCE_UID,
+                "name": "来源",
+                "builtin": False,
+                "kind": "manual",
+                "source_uid": None,
+                "entries": [MD5],
+                "filters": [],
+                "adaptation": {"enabled": False},
+                "hidden_in_player": True,
+            },
         ],
     }
     (tmp_path / "library.json").write_text(json.dumps(library), encoding="utf-8")
@@ -498,9 +511,11 @@ def add_rest_playlist(root: Path) -> None:
             "name": "休息",
             "builtin": False,
             "kind": "manual",
+            "source_uid": None,
             "entries": [REST_MD5],
             "filters": [],
             "adaptation": {"enabled": True},
+            "hidden_in_player": False,
         }
     )
     (root / "playlists.json").write_text(json.dumps(playlists), encoding="utf-8")

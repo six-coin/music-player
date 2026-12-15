@@ -303,15 +303,10 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
             "uid": "d0d0…",
             "name": null,
             "builtin": true,
-            "kind": "filter",
+            "kind": "default",
+            "source_uid": "77aa…",
             "entries": [],
-            "filters": [
-                {
-                    "mode": "include",
-                    "target": "all",
-                    "values": []
-                }
-            ],
+            "filters": [],
             "adaptation": {
                 "enabled": false,
                 "window": null,
@@ -319,6 +314,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
                 "base": null,
                 "skip_seconds": null
             },
+            "hidden_in_player": false,
             "created_at": 1763000000,
             "updated_at": 1763000000
         },
@@ -327,6 +323,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
             "name": "深夜",
             "builtin": false,
             "kind": "manual",
+            "source_uid": null,
             "entries": [
                 "a1b2…",
                 "d4e5f6…"
@@ -339,6 +336,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
                 "base": 0.95,
                 "skip_seconds": null
             },
+            "hidden_in_player": false,
             "created_at": 1763000000,
             "updated_at": 1763000000
         }
@@ -353,7 +351,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 | `default_uid` | str      | —    | 必须指向一个 `builtin` 歌单；否则新建一个默认歌单并立刻落盘 |
 | `items`       | object[] | `[]` | 歌单列表；`uid` 重复时后一条被跳过                          |
 
-`items` 的数组顺序就是歌单列表的顺序，管理器里拖拽排序改的就是它，播放器的歌单栏照同一个顺序展示。
+`items` 的数组顺序就是歌单列表的顺序，管理器里拖拽排序改的就是它，播放器的歌单栏照同一个顺序展示（`hidden_in_player` 为真的歌单不展示）。
 
 ### 3.2 歌单
 
@@ -362,9 +360,11 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 | `uid`                       | str           | —        | 32 位小写十六进制                                                                                   |
 | `name`                      | str \| null   | `null`   | `builtin` 为真时强制 `null`，显示名走文案键 `overview.default_playlist`；非内置歌单去空白后不能为空 |
 | `builtin`                   | bool          | `false`  | 只有默认歌单为真。不可删除、不可改名                                                                |
-| `kind`                      | str           | `manual` | `manual` 有序；`filter` 是集合。**创建后不可切换**                                                  |
-| `entries`                   | str[]         | `[]`     | 仅 `manual` 使用：歌曲 md5，去重保序；`filter` 歌单该字段被清空                                     |
-| `filters`                   | object[]      | `[]`     | 仅 `filter` 使用；`manual` 歌单该字段被清空                                                         |
+| `kind`                      | str           | `manual` | `manual` 有序；`filter` 是集合；`weighted` 是权重歌单；`default` 只用于内置默认歌单。**创建后不可切换** |
+| `source_uid`                | str \| null   | `null`   | 仅默认歌单使用：必须指向另一张非内置歌单；默认歌单的内容与类型完全沿用来源歌单。来源失效时加载会清空并记 warning |
+| `entries`                   | str[]         | `[]`     | 仅 `manual` 使用：歌曲 md5，去重保序；其他类型该字段被清空                                          |
+| `filters`                   | object[]      | `[]`     | `filter` / `weighted` 使用；其他类型该字段被清空                                                    |
+| `hidden_in_player`          | bool          | `false`  | 非默认歌单可用：为真时播放器的歌单列表不显示这个歌单；默认歌单忽略该字段                            |
 | `adaptation.enabled`        | bool          | `false`  | 该歌单的自适应开关                                                                                  |
 | `adaptation.window`         | int \| null   | `null`   | `null` 表示继承 `common.adaptation.window`                                                          |
 | `adaptation.min_plays`      | int \| null   | `null`   | 同上，继承 `common.adaptation.min_plays`                                                            |
@@ -376,13 +376,18 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 
 | 字段     | 类型  | 默认      | 取值与行为                                                            |
 |----------|-------|-----------|-----------------------------------------------------------------------|
-| `mode`   | str   | `include` | `include` 做并集，`exclude` 做差集；其它值该条记录被跳过              |
+| `mode`   | str   | `include` | 仅 `filter` 使用：`include` 做并集，`exclude` 做差集；其它值该条记录被跳过 |
 | `target` | str   | `all`     | `all` / `music` / `playlist` / `tag` / `author`；其它值该条记录被跳过 |
 | `values` | str[] | `[]`      | 目标为 `all` 时强制清空；**允许为空**，空条件命中零首歌               |
+| `weight` | float | `1.0`     | 仅 `weighted` 使用：该条件对命中歌曲贡献的权重，可为负数；有限数字     |
 
 条件按数组顺序求值。引用另一个条件歌单时递归解析，出现环抛 `PlaylistCycleError`，界面只标红那一行。
 
-**至少一条条件。** 删掉最后一条时 `normalize()` 会补回「包含 · 全部歌曲」，否则保存出去的文件通不过校验，下次加载会把整条歌单当成坏记录丢掉。
+**至少一条条件。** 删掉最后一条时 `normalize()` 会补回默认条件，否则保存出去的文件通不过校验，下次加载会把整条歌单当成坏记录丢掉。
+
+**权重歌单的解析。** 每首歌的权重是所有命中条件 `weight` 的累加值（未命中的歌不进入字典）。解析时对每首歌按权重生成出现次数：`<= 0` 不出现；正权重 `w` 至少出现 `floor(w)` 次，剩余小数部分 `w - floor(w)` 以该概率再多出现一次（`0.5` 有 50% 概率出现一次，`1.5` 有 50% 概率出现两次、50% 概率出现一次）；结果列表随机打乱并允许重复。自适应统计仍按原规则独立计算，自动跳过发生在权重列表生成之后。
+
+**默认歌单。** `kind` 为 `default` 的内置歌单不保存自己的内容，只通过 `source_uid` 选择另一张非内置歌单；解析结果与来源歌单完全一致（包括来源是手动 / 条件 / 权重歌单时的行为）。默认歌单保留自己的自适应配置，统计仍写在 `stats/<默认歌单 uid>.json` 下。
 
 ## 4. `<数据目录>/stats/<歌单标识>.json`
 
@@ -542,7 +547,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 
 | 字段                             | 类型  | 默认     | 取值与行为                                                                      |
 |----------------------------------|-------|----------|---------------------------------------------------------------------------------|
-| `duration_modes[].segments`      | int[] | `[]`     | 1–99 段，单段 1–180 分钟；偶数下标是专注、奇数下标是休息。至少保留一个模式      |
+| `duration_modes[].segments`      | int[] | `[]`     | 1–99 段且必须是**奇数段**，单段 1–180 分钟；偶数下标是专注、奇数下标是休息，因此最后一段一定是专注段。至少保留一个模式 |
 | `duration_modes[].description`   | str   | `""`     | 去首尾空白；只有管理器展示，运行时不读                                          |
 | `backgrounds[].description`      | str   | `""`     | 同上                                                                            |
 | `rings[].description`            | str   | `""`     | 同上                                                                            |

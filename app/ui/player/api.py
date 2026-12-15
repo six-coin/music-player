@@ -252,6 +252,9 @@ class PlayerApi(PomodoroApiMixin):
         with self._lock:
             if not isinstance(uid, str) or not uid:
                 return self._snapshot()
+            chosen = self.playlists.get(uid)
+            if chosen is None or chosen.hidden_in_player:
+                return self._snapshot()
             if self._pomo_active is None:
                 # 点歌单就是回音乐视图：番茄钟详情不该继续占着主区域。
                 self._pomo_selected = None
@@ -395,6 +398,7 @@ class PlayerApi(PomodoroApiMixin):
                     "active": playlist.uid == state["playlist_uid"],
                 }
                 for playlist in self.playlists.all()
+                if not playlist.hidden_in_player
             ],
             "track": self._track_payload(current, state["position_ms"]),
             "transport": {
@@ -467,6 +471,8 @@ class PlayerApi(PomodoroApiMixin):
                 "seq": command.seq,
                 "kind": "load",
                 "md5": command.md5,
+                "title": music.title if music is not None else command.md5[:8],
+                "authors": self._authors_text(music) if music is not None else "",
                 "url": url,
                 "reason": "" if url else "media",
                 "position_ms": command.position_ms,
@@ -673,6 +679,10 @@ class PlayerApi(PomodoroApiMixin):
         md5 = self.settings.get("player", "last_md5", default=None)
         position = self.settings.get("player", "last_position_ms", default=0)
         remember = bool(self.settings.get("player", "remember_progress", default=True))
+        if isinstance(uid, str):
+            playlist = self.playlists.get(uid)
+            if playlist is not None and playlist.hidden_in_player:
+                uid, md5, position = None, None, 0
         self.session.restore(
             uid if isinstance(uid, str) else None,
             md5 if isinstance(md5, str) else None,
@@ -685,7 +695,13 @@ class PlayerApi(PomodoroApiMixin):
         counts: dict[str, int] = {}
         for playlist in self.playlists.all():
             try:
-                counts[playlist.uid] = len(self.playlists.resolve(playlist.uid, self.library).md5s)
+                if self.playlists.is_weighted(playlist.uid):
+                    weights = self.playlists.weights(playlist.uid, self.library)
+                    counts[playlist.uid] = sum(1 for weight in weights.values() if weight > 0)
+                else:
+                    counts[playlist.uid] = len(
+                        self.playlists.resolve(playlist.uid, self.library).md5s
+                    )
             except AppError:
                 counts[playlist.uid] = 0
         return counts

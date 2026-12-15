@@ -16,7 +16,8 @@ from app.models import _integer, _text, is_md5, new_uid
 
 POMODORO_VERSION = 1
 
-#: 时长模式的边界。99 段已经够表达任何一天，180 分钟是单段的合理上限。
+#: 时长模式的边界。只允许奇数段（偶数下标专注、奇数下标休息），所以最后一段
+#: 一定是专注段；99 段已经够表达任何一天，180 分钟是单段的合理上限。
 MODE_MIN_SEGMENTS = 1
 MODE_MAX_SEGMENTS = 99
 SEGMENT_MIN_MINUTES = 1
@@ -127,7 +128,7 @@ def _in_folder(relative: str, folder: str) -> bool:
 
 @dataclass(slots=True)
 class DurationMode:
-    """一串分钟数，偶数下标是专注，奇数下标是休息。"""
+    """一串分钟数，偶数下标是专注，奇数下标是休息；段数必须是奇数，以专注段收尾。"""
 
     uid: str
     name: str
@@ -161,6 +162,8 @@ class DurationMode:
             raise DataError("时长模式名称不能为空")
         if not MODE_MIN_SEGMENTS <= len(self.segments) <= MODE_MAX_SEGMENTS:
             raise DataError("时长模式至少要有一段，且不能超过 99 段")
+        if len(self.segments) % 2 == 0:
+            raise DataError("时长模式必须是奇数段，最后一段必须是专注段")
         for value in self.segments:
             if not SEGMENT_MIN_MINUTES <= value <= SEGMENT_MAX_MINUTES:
                 raise DataError(

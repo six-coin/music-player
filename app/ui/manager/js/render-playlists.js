@@ -19,7 +19,9 @@ function visiblePlaylists() {
 }
 
 function playlistKindLabel(playlist) {
-  return T(playlist.kind === "manual" ? "playlist.kind_manual" : "playlist.kind_filter");
+  if (playlist.kind === "manual") return T("playlist.kind_manual");
+  if (playlist.kind === "weighted") return T("playlist.kind_weighted");
+  return T("playlist.kind_filter");
 }
 
 function renderPlaylistList() {
@@ -97,8 +99,11 @@ function renderPlaylistDetail() {
       '</span><div class="field-body"><input class="input" id="playlist-name" value="' +
       esc(playlist.title) + '" maxlength="120"></div></div>';
 
-  const content =
-    playlist.kind === "manual" ? manualPlaylistCard(playlist) : filterPlaylistCard(playlist);
+  const content = playlist.builtin
+    ? defaultPlaylistCard(playlist)
+    : playlist.kind === "manual"
+      ? manualPlaylistCard(playlist)
+      : filterPlaylistCard(playlist, playlist.kind === "weighted");
 
   setPaneHTML(
     pane,
@@ -110,9 +115,59 @@ function renderPlaylistDetail() {
         ? ""
         : '<button class="btn ghost" data-menu="playlist">' + esc(T("action.more")) + "</button>") +
       "</div></header>" +
-      '<section class="card">' + nameRow + "</section>" +
+      '<section class="card">' + nameRow +
+      (playlist.builtin ? "" : visibilityRow(playlist)) +
+      "</section>" +
       content +
       adaptationCard(playlist)
+  );
+}
+
+function defaultPlaylistCard(playlist) {
+  const sources = ((state.data && state.data.playlists) || []).filter(function (item) {
+    return !item.builtin;
+  });
+  const options = sources.map(function (item) {
+    return { value: item.uid, label: item.title };
+  });
+  if (!playlist.source_uid) {
+    options.unshift({ value: "", label: T("playlist.default_source_placeholder") });
+  }
+  const selected = sources.find(function (item) {
+    return item.uid === playlist.source_uid;
+  });
+  const sourceInfo = selected
+    ? '<p class="detail-hint">' +
+      esc(
+        T("playlist.default_source_current", {
+          kind: playlistKindLabel(selected),
+          count: selected.count,
+        })
+      ) +
+      "</p>"
+    : "";
+  return (
+    '<section class="card"><h3 class="card-title">' + esc(T("playlist.default_source_title")) +
+    "</h3>" +
+    (sources.length
+      ? '<div class="field-row"><span class="field-label">' +
+        esc(T("playlist.default_source")) + '</span><div class="field-body">' +
+        selectMarkup('data-default-source="1"', options, playlist.source_uid || "", "", "") +
+        sourceInfo + "</div></div>"
+      : '<p class="row-empty">' + esc(T("playlist.default_source_empty")) + "</p>") +
+    '<div class="card-foot"><button class="btn ghost small" data-playlist-preview="1">' +
+    esc(T("playlist.preview")) + "</button></div></section>"
+  );
+}
+
+function visibilityRow(playlist) {
+  return (
+    '<div class="toggle-row"><div class="toggle-body">' +
+    '<div class="toggle-title">' + esc(T("playlist.hidden_in_player")) + "</div>" +
+    '<p class="toggle-hint">' + esc(T("playlist.hidden_in_player_hint")) + "</p></div>" +
+    '<button class="switch" type="button" role="switch" data-playlist-hidden aria-checked="' +
+    (playlist.hidden_in_player ? "true" : "false") +
+    '"><span class="switch-knob"></span></button></div>'
   );
 }
 
@@ -261,16 +316,16 @@ function playlistErrorCard(playlist) {
   );
 }
 
-function filterPlaylistCard(playlist) {
+function filterPlaylistCard(playlist, weighted) {
   const rows = (playlist.filters || [])
     .map(function (condition, index) {
-      return filterRowMarkup(condition, index);
+      return filterRowMarkup(condition, index, weighted);
     })
     .join("");
 
   return (
     '<section class="card"><div class="card-tools"><h3 class="card-title">' +
-    esc(T("playlist.conditions")) + " · " +
+    esc(T(weighted ? "playlist.weighted_conditions" : "playlist.conditions")) + " · " +
     esc(
       playlist.error
         ? T("playlist.resolve_error")
@@ -278,6 +333,9 @@ function filterPlaylistCard(playlist) {
     ) +
     '</h3><button class="btn soft small" data-filter-add="1">' +
     esc(T("playlist.add_condition")) + "</button></div>" +
+    (weighted
+      ? '<p class="detail-hint">' + esc(T("playlist.weight_hint")) + "</p>"
+      : "") +
     (rows || '<p class="row-empty">' + esc(T("playlist.condition_empty")) + "</p>") +
     (playlist.error ? playlistErrorCard(playlist) : "") +
     '<div class="card-foot">' +
@@ -287,7 +345,7 @@ function filterPlaylistCard(playlist) {
   );
 }
 
-function filterRowMarkup(condition, index) {
+function filterRowMarkup(condition, index, weighted) {
   const modeOptions = [
     { value: "include", label: T("playlist.filter_include") },
     { value: "exclude", label: T("playlist.filter_exclude") },
@@ -307,11 +365,19 @@ function filterRowMarkup(condition, index) {
         '<button class="btn soft small" data-filter-pick="' + index + '">' +
         esc(T("playlist.filter_pick")) + "</button>";
 
+  const weight = weighted
+    ? '<label class="filter-weight"><span>' + esc(T("playlist.weight")) +
+      '</span><input class="input filter-weight-input" type="number" step="0.1" value="' +
+      esc(condition.weight === undefined || condition.weight === null ? 1 : condition.weight) +
+      '" data-filter-weight="' + index + '"></label>'
+    : selectMarkup('data-filter-mode="' + index + '"', modeOptions, condition.mode);
+
   return (
-    '<div class="filter-row" data-filter-row="' + index + '" data-filter-index="' + index + '">' +
+    '<div class="filter-row' + (weighted ? " is-weighted" : "") +
+    '" data-filter-row="' + index + '" data-filter-index="' + index + '">' +
     '<span class="grip drag-grip" data-filter-grip="1" title="' +
     esc(T("common.drag_hint")) + '" aria-hidden="true">⋮⋮</span>' +
-    selectMarkup('data-filter-mode="' + index + '"', modeOptions, condition.mode) +
+    weight +
     selectMarkup('data-filter-target="' + index + '"', targetOptions, condition.target) +
     '<div class="filter-values">' + values + "</div>" +
     '<div class="filter-tools">' +

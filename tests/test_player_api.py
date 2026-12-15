@@ -13,6 +13,7 @@ from app.settings import defaults
 from app.ui.player.api import PlayerApi
 
 UID = "d" * 32
+SOURCE_UID = "c" * 32
 
 
 def md5(char: str) -> str:
@@ -58,11 +59,23 @@ def write_config(
                 "uid": UID,
                 "name": None,
                 "builtin": True,
-                "kind": "manual",
-                "entries": [md5(char) for char in entries],
+                "kind": "default",
+                "source_uid": SOURCE_UID,
+                "entries": [],
                 "filters": [],
                 "adaptation": {"enabled": adaptation, **(playlist_adaptation or {})},
-            }
+            },
+            {
+                "uid": SOURCE_UID,
+                "name": "来源",
+                "builtin": False,
+                "kind": "manual",
+                "source_uid": None,
+                "entries": [md5(char) for char in entries],
+                "filters": [],
+                "adaptation": {"enabled": False},
+                "hidden_in_player": True,
+            },
         ],
     }
     settings = defaults()
@@ -474,3 +487,16 @@ def test_playlist_payload_reports_the_debug_switch(tmp_path):
         assert payload["debug"] is True
     finally:
         player.close()
+
+
+def test_hidden_playlist_is_not_shown_or_selectable(api):
+    state = api.get_state()
+    assert [item["uid"] for item in state["playlists"]] == [UID]
+
+    # 把隐藏的来源歌单取消隐藏后，播放器列表里才会出现。
+    api.playlists.set_hidden_in_player(SOURCE_UID, False)
+    state = api.get_state()
+    assert [item["uid"] for item in state["playlists"]] == [UID, SOURCE_UID]
+
+    api.playlists.set_hidden_in_player(SOURCE_UID, True)
+    assert api.select_playlist(SOURCE_UID)["playlist_uid"] is None

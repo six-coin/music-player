@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import shutil
 import threading
@@ -343,8 +344,14 @@ class ManagerApi(PomodoroApiMixin):
             payload["error"] = ""
             payload["error_detail"] = None
             try:
-                content = self.playlists.resolve(playlist.uid, self.library)
-                payload["count"] = len(content.md5s)
+                if self.playlists.is_weighted(playlist.uid):
+                    # 权重歌单的曲目列表是每次解析随机生成的，列表里的数量按
+                    # 「权重为正的歌曲数」展示，避免每次刷新数字都在跳。
+                    weights = self.playlists.weights(playlist.uid, self.library)
+                    payload["count"] = sum(1 for weight in weights.values() if weight > 0)
+                else:
+                    content = self.playlists.resolve(playlist.uid, self.library)
+                    payload["count"] = len(content.md5s)
             except PlaylistCycleError as error:  # 循环引用不该让整个快照失败
                 payload["count"] = 0
                 payload["error"] = str(error)
@@ -820,7 +827,7 @@ class ManagerApi(PomodoroApiMixin):
     def create_playlist(self, name: str, kind: str) -> dict[str, Any]:
         with self._lock:
             text = (name or "").strip()
-            if not text or kind not in ("manual", "filter"):
+            if not text or kind not in ("manual", "filter", "weighted"):
                 snapshot = self._snapshot()
                 snapshot["ok"] = False
                 snapshot["message"] = i18n.t("playlist.invalid")
@@ -829,6 +836,27 @@ class ManagerApi(PomodoroApiMixin):
             self.playlists.save()
             self.selection = {"kind": "playlist", "uid": playlist.uid}
             self.section = "playlists"
+            return self._snapshot()
+
+    def update_playlist_source(self, uid: str, source_uid: str) -> dict[str, Any]:
+        """默认歌单换一个来源歌单；默认歌单自己只保留自适应等配置。"""
+        with self._lock:
+            playlist = self.playlists.get(uid)
+            if playlist is None or not playlist.builtin:
+                return self._snapshot()
+            source = source_uid.strip() if isinstance(source_uid, str) else ""
+            if source and self.playlists.set_default_source(source):
+                self.playlists.save()
+            elif not source:
+                self.playlists.set_default_source(None)
+                self.playlists.save()
+            return self._snapshot()
+
+    def set_playlist_hidden(self, uid: str, hidden: bool) -> dict[str, Any]:
+        """非默认歌单的「不在播放器中显示」开关。"""
+        with self._lock:
+            if self.playlists.set_hidden_in_player(uid, hidden):
+                self.playlists.save()
             return self._snapshot()
 
     def update_playlist_name(self, uid: str, value: str) -> dict[str, Any]:
@@ -865,6 +893,9 @@ class ManagerApi(PomodoroApiMixin):
         names: list[str] = []
         for playlist in self.playlists.items.values():
             if playlist.uid == uid:
+                continue
+            if playlist.builtin and playlist.source_uid == uid:
+                names.append(self._playlist_title(playlist.uid))
                 continue
             for condition in playlist.filters:
                 if condition.target == "playlist" and uid in condition.values:
@@ -922,9 +953,12 @@ class ManagerApi(PomodoroApiMixin):
     def add_filter(self, uid: str) -> dict[str, Any]:
         with self._lock:
             playlist = self.playlists.get(uid)
-            if playlist is None or playlist.kind != "filter":
+            if playlist is None or playlist.kind not in ("filter", "weighted"):
                 return self._snapshot()
-            playlist.filters.append(Filter(mode="include", target="music", values=[]))
+            if playlist.kind == "weighted":
+                playlist.filters.append(Filter(mode="", target="music", values=[], weight=1.0))
+            else:
+                playlist.filters.append(Filter(mode="include", target="music", values=[]))
             self.playlists.touch(uid)
             self.playlists.save()
             return self._snapshot()
@@ -932,22 +966,35 @@ class ManagerApi(PomodoroApiMixin):
     def update_filter(self, uid: str, index: int, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             playlist = self.playlists.get(uid)
-            if playlist is None or playlist.kind != "filter":
+            if playlist is None or playlist.kind not in ("filter", "weighted"):
                 return self._snapshot()
             if not 0 <= index < len(playlist.filters):
                 return self._snapshot()
+            weighted = playlist.kind == "weighted"
             condition = playlist.filters[index]
             if isinstance(patch, dict):
-                mode = patch.get("mode")
-                if mode in FILTER_MODES:
-                    condition.mode = mode
+                if not weighted:
+                    mode = patch.get("mode")
+                    if mode in FILTER_MODES:
+                        condition.mode = mode
                 target = patch.get("target")
                 if target in FILTER_TARGETS:
                     condition.target = target
                 values = patch.get("values")
                 if isinstance(values, list):
                     condition.values = [str(value) for value in values]
-            condition.normalize()
+                if weighted and "weight" in patch:
+                    raw_weight = patch.get("weight")
+                    if (
+                        not isinstance(raw_weight, bool)
+                        and isinstance(raw_weight, (int, float))
+                        and math.isfinite(float(raw_weight))
+                    ):
+                        condition.weight = float(raw_weight)
+            try:
+                condition.normalize(weighted=weighted)
+            except Exception:
+                return self._snapshot()
             self.playlists.touch(uid)
             self.playlists.save()
             return self._snapshot()
@@ -955,11 +1002,11 @@ class ManagerApi(PomodoroApiMixin):
     def remove_filter(self, uid: str, index: int) -> dict[str, Any]:
         with self._lock:
             playlist = self.playlists.get(uid)
-            if playlist is None or playlist.kind != "filter":
+            if playlist is None or playlist.kind not in ("filter", "weighted"):
                 return self._snapshot()
             if 0 <= index < len(playlist.filters):
                 del playlist.filters[index]
-                # 删掉最后一条时补回「包含 · 全部歌曲」，内存状态与下次加载一致。
+                # 删掉最后一条时补回默认条件，内存状态与下次加载一致。
                 playlist.normalize()
                 self.playlists.touch(uid)
                 self.playlists.save()
@@ -972,7 +1019,7 @@ class ManagerApi(PomodoroApiMixin):
         """
         with self._lock:
             playlist = self.playlists.get(uid)
-            if playlist is None or playlist.kind != "filter":
+            if playlist is None or playlist.kind not in ("filter", "weighted"):
                 return self._snapshot()
             current = list(playlist.filters)
             picked: list[Filter] = []
@@ -997,7 +1044,9 @@ class ManagerApi(PomodoroApiMixin):
     def get_playlist_songs(self, uid: str) -> dict[str, Any]:
         with self._lock:
             try:
-                content = self.playlists.resolve(uid, self.library)
+                weighted = self.playlists.is_weighted(uid)
+                weights = self.playlists.weights(uid, self.library) if weighted else {}
+                content = None if weighted else self.playlists.resolve(uid, self.library)
             except PlaylistCycleError as error:
                 return {"ok": False, "message": self._cycle_message(error), "items": []}
             except Exception as error:
@@ -1005,12 +1054,35 @@ class ManagerApi(PomodoroApiMixin):
                 return {"ok": False, "message": f"解析歌单失败：{error}", "items": []}
             missing = set(self.library.missing_files())
             tag_issues = set(self.library.tag_violations())
+            if weighted:
+
+                def weight_key(item: tuple[str, float]) -> tuple[float, str, str]:
+                    md5, weight = item
+                    music = self.library.musics.get(md5)
+                    return (-weight, (music.title if music else md5).casefold(), md5)
+
+                ordered = sorted(
+                    ((md5, weight) for md5, weight in weights.items() if weight > 0),
+                    key=weight_key,
+                )
+                items = []
+                for md5, weight in ordered:
+                    if md5 not in self.library.musics:
+                        continue
+                    payload = self._music_payload(self.library.musics[md5], missing, tag_issues)
+                    payload["weight"] = weight
+                    items.append(payload)
+                return {"ok": True, "ordered": True, "weighted": True, "items": items}
             items = [
                 self._music_payload(self.library.musics[md5], missing, tag_issues)
-                for md5 in content.md5s
+                for md5 in (content.md5s if content is not None else [])
                 if md5 in self.library.musics
             ]
-            return {"ok": True, "ordered": content.ordered, "items": items}
+            return {
+                "ok": True,
+                "ordered": bool(content.ordered) if content is not None else False,
+                "items": items,
+            }
 
     # ---------- 自适应 ----------
 

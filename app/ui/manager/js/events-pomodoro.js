@@ -21,6 +21,7 @@ function bindPomodoroEvents() {
     if (toggle) {
       const kind = toggle.dataset.pomoToggle;
       state.pomoCollapsed[kind] = !state.pomoCollapsed[kind];
+      state.pomoChevronTurn = kind;
       renderPomodoroNav();
       return;
     }
@@ -69,13 +70,13 @@ function bindPomodoroEvents() {
       selectPomodoroItem("pomodoro", goto.dataset.pomoGoto);
       return;
     }
-    if (event.target.closest("[data-pomo-add-segment]")) {
-      pomodoroAddSegment();
+    if (event.target.closest("[data-pomo-add-round]")) {
+      pomodoroAddRound();
       return;
     }
-    const remove = event.target.closest("[data-pomo-remove-segment]");
-    if (remove) {
-      pomodoroRemoveSegment(Number(remove.dataset.pomoRemoveSegment));
+    const removeRound = event.target.closest("[data-pomo-remove-round]");
+    if (removeRound) {
+      pomodoroRemoveRound(Number(removeRound.dataset.pomoRemoveRound));
       return;
     }
     if (event.target.closest("[data-pomo-audition-toggle]")) {
@@ -162,16 +163,6 @@ function bindPomodoroEvents() {
   );
 
   bindPomodoroGroupDrag(nav);
-
-  // 段编辑：按住左边的手柄拖，顺序写回 segments。
-  bindDragSort(detail, {
-    row: "[data-pomo-segment-row]",
-    handle: "[data-pomo-segment-grip]",
-    key: function (node) {
-      return node.dataset.pomoSegment;
-    },
-    commit: pomodoroReorderSegments,
-  });
 
   const audio = qs("#pomo-audition");
   if (audio) {

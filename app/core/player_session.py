@@ -91,6 +91,7 @@ class PlayerSession:
         self.empty: str | None = "no_selection"
 
         self._songs: list[str] = []
+        self._weighted = False
         self.order: list[str] = []
         self.index = -1
 
@@ -161,14 +162,16 @@ class PlayerSession:
         if playlist is None:
             return False
         try:
-            content = self._playlists.resolve(uid, self._library)
+            content = self._playlists.resolve(uid, self._library, self._rng)
         except PlaylistCycleError:
             self.note(CYCLE)
             return False
 
         self.playlist_uid = uid
         self.pin = None
-        self._songs = _unique(play_order(content, self._library))
+        self._weighted = content.weighted
+        ordered_songs = play_order(content, self._library)
+        self._songs = ordered_songs if content.weighted else _unique(ordered_songs)
         self.position_ms = 0
 
         if not self._songs:
@@ -201,6 +204,7 @@ class PlayerSession:
         self.playlist_uid = None
         self.pin = None
         self._songs = []
+        self._weighted = False
         self.order = []
         self.index = -1
         self.current_md5 = None
@@ -228,7 +232,7 @@ class PlayerSession:
             return
 
         try:
-            content = self._playlists.resolve(playlist.uid, self._library)
+            content = self._playlists.resolve(playlist.uid, self._library, self._rng)
         except PlaylistCycleError:
             self.playlist_uid = None
             self.empty = "no_selection"
@@ -236,7 +240,9 @@ class PlayerSession:
             return
 
         self.playlist_uid = playlist.uid
-        self._songs = _unique(play_order(content, self._library))
+        self._weighted = content.weighted
+        ordered_songs = play_order(content, self._library)
+        self._songs = ordered_songs if content.weighted else _unique(ordered_songs)
         self.pin = None
 
         if not self._songs:
@@ -409,7 +415,21 @@ class PlayerSession:
         return "take"
 
     def _next_round(self) -> bool:
-        """一轮播完才生成下一轮；生成之后不保留上一轮的历史。"""
+        """一轮播完才生成下一轮；生成之后不保留上一轮的历史。
+
+        权重歌单每一轮都重新解析一次：每首歌出现几次是按权重掷骰子决定的，
+        不能把第一轮的结果原样复制到下一轮。
+        """
+        if self._weighted and self.playlist_uid:
+            try:
+                content = self._playlists.resolve(self.playlist_uid, self._library, self._rng)
+            except PlaylistCycleError:
+                return False
+            fresh = play_order(content, self._library)
+            if not fresh:
+                return False
+            self._songs = fresh
+            self._weighted = content.weighted
         if not self._songs:
             return False
         previous_last = self.order[-1] if self.order else None
@@ -419,7 +439,8 @@ class PlayerSession:
 
     def _rebuild_around(self, md5: str) -> None:
         if self.mode == "shuffle" and md5 in self._songs:
-            rest = [item for item in self._songs if item != md5]
+            rest = list(self._songs)
+            rest.remove(md5)
             self._rng.shuffle(rest)
             self.order = [md5, *rest]
             self.index = 0

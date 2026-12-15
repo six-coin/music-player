@@ -199,3 +199,37 @@ def test_select_playlist_switches_section(api):
 
     assert state["section"] == "playlists"
     assert state["selection"] == {"kind": "playlist", "uid": playlist.uid}
+
+
+def test_weighted_playlist_api_crud(api):
+    state = api.create_playlist("权重", "weighted")
+    uid = state["selection"]["uid"]
+    playlist = api.playlists.get(uid)
+    assert playlist.kind == "weighted"
+
+    api.update_filter(uid, 0, {"target": "tag", "values": [TAG], "weight": -0.5})
+    api.add_filter(uid)
+    api.update_filter(uid, 1, {"target": "author", "values": [AUTHOR], "weight": 1.5})
+    assert playlist.filters[0].weight == pytest.approx(-0.5)
+    assert playlist.filters[1].weight == pytest.approx(1.5)
+
+    preview = api.get_playlist_songs(uid)
+    assert preview["ok"] is True and preview["weighted"] is True
+    assert preview["items"][0]["weight"] == pytest.approx(1.0)
+
+
+def test_default_playlist_source_and_visibility(api):
+    source = api.playlists.create("来源", "manual")
+    api.add_playlist_songs(source.uid, [SONG_A])
+    default = api.playlists.default()
+
+    state = api.update_playlist_source(default.uid, source.uid)
+    payload = next(item for item in state["playlists"] if item["uid"] == default.uid)
+    assert payload["source_uid"] == source.uid
+    assert payload["count"] == 1
+
+    assert api.delete_playlist(source.uid)["ok"] is False
+
+    state = api.set_playlist_hidden(source.uid, True)
+    payload = next(item for item in state["playlists"] if item["uid"] == source.uid)
+    assert payload["hidden_in_player"] is True

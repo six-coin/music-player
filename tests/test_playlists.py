@@ -29,7 +29,13 @@ def test_default_playlist_is_created(tmp_path, music_factory):
     default = store.default()
     assert default.builtin is True
     assert default.name is None
+    assert default.kind == "default"
     assert store.default_uid == default.uid
+    assert store.resolve(default.uid, library).md5s == []
+
+    source = store.create("来源", "manual")
+    source.entries = ["a" * 32, "b" * 32]
+    assert store.set_default_source(source.uid) is True
     assert store.resolve(default.uid, library).as_set() == {"a" * 32, "b" * 32}
 
 
@@ -163,3 +169,73 @@ def test_default_playlist_is_persisted_when_missing(tmp_path):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["default_uid"] == store.default_uid
     assert [item["builtin"] for item in saved["items"]] == [True]
+
+
+def test_weighted_playlist_sums_weights_and_rolls_occurrences(tmp_path, music_factory):
+    import random
+    from collections import Counter
+
+    library = build_library(tmp_path, music_factory)
+    store = PlaylistStore(tmp_path / "playlists.json")
+    store.load()
+    playlist = store.create("权重", "weighted")
+    playlist.filters = [
+        Filter(target="tag", values=["d" * 32], weight=1.0),
+        Filter(target="author", values=["e" * 32], weight=-0.5),
+        Filter(target="music", values=["b" * 32], weight=1.5),
+    ]
+    playlist.normalize()
+    playlist.validate()
+
+    weights = store.weights(playlist.uid, library)
+    assert weights["a" * 32] == pytest.approx(0.5)
+    assert weights["b" * 32] == pytest.approx(1.5)
+
+    counts = Counter()
+    for seed in range(400):
+        content = store.resolve(playlist.uid, library, random.Random(seed))
+        assert content.weighted is True
+        counts.update(content.md5s)
+    assert 150 < counts["a" * 32] < 250
+    assert 550 < counts["b" * 32] < 650
+
+
+def test_weighted_playlist_drops_non_positive_songs(tmp_path, music_factory):
+    library = build_library(tmp_path, music_factory)
+    store = PlaylistStore(tmp_path / "playlists.json")
+    store.load()
+    playlist = store.create("权重", "weighted")
+    playlist.filters = [
+        Filter(target="music", values=["a" * 32], weight=-1.0),
+        Filter(target="music", values=["b" * 32], weight=0.0),
+    ]
+    playlist.normalize()
+
+    assert store.resolve(playlist.uid, library).md5s == []
+
+
+def test_weighted_playlist_roundtrips_weight_field(tmp_path):
+    store = PlaylistStore(tmp_path / "playlists.json")
+    store.load()
+    playlist = store.create("权重", "weighted")
+    playlist.filters = [Filter(target="tag", values=["d" * 32], weight=-0.5)]
+    playlist.normalize()
+    store.save()
+
+    reloaded = PlaylistStore(tmp_path / "playlists.json")
+    assert reloaded.load() == []
+    condition = reloaded.get(playlist.uid).filters[0]
+    assert condition.weight == pytest.approx(-0.5)
+    assert condition.target == "tag"
+
+
+def test_default_playlist_follows_its_source(tmp_path, music_factory):
+    library = build_library(tmp_path, music_factory)
+    store = PlaylistStore(tmp_path / "playlists.json")
+    store.load()
+    source = store.create("来源", "filter")
+    source.filters = [Filter(mode="include", target="tag", values=["d" * 32])]
+
+    assert store.set_default_source(source.uid) is True
+    assert store.resolve(store.default_uid, library).md5s == ["a" * 32]
+    assert store.set_default_source(store.default_uid) is False

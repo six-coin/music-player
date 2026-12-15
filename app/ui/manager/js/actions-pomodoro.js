@@ -125,26 +125,41 @@ function openCreateDurationMode() {
 
 /* ---------- 段编辑 ---------- */
 
-async function pomodoroAddSegment() {
+/* 时长模式只支持奇数段，最后一段一定是专注段。
+   添加一轮 = 在末尾追加「休息 + 专注」，仍然是奇数段并以专注收尾。 */
+async function pomodoroAddRound() {
   const mode = state.activeKind === "duration_mode" ? pomodoroModeByUid(state.active) : null;
   if (!mode) return;
-  const last = mode.segments.length ? mode.segments[mode.segments.length - 1] : 25;
-  const nextFocus = mode.segments.length % 2 === 0;
-  const segments = mode.segments.concat([nextFocus ? 25 : Math.max(1, Math.min(180, last))]);
+  if (mode.segments.length + 2 > 99) {
+    toast(T("pomodoro.mode.max_segments"), false);
+    return;
+  }
+  const rest =
+    mode.segments.length >= 2
+      ? Math.max(1, Math.min(180, mode.segments[mode.segments.length - 2]))
+      : 5;
+  const segments = mode.segments.concat([rest, 25]);
   const data = await call("update_duration_mode", mode.uid, { segments: segments });
   if (data) apply(data);
 }
 
-async function pomodoroRemoveSegment(index) {
+/* 删掉一整轮：这一轮的专注和它后面的休息一起删；如果它是最后一轮（只有专注），
+   就连同它前面的那段休息一起删，剩下的仍然是奇数段。 */
+async function pomodoroRemoveRound(roundIndex) {
   const mode = state.activeKind === "duration_mode" ? pomodoroModeByUid(state.active) : null;
   if (!mode) return;
-  if (mode.segments.length <= 1) {
+  const rounds = Math.ceil(mode.segments.length / 2);
+  if (rounds <= 1) {
     toast(T("pomodoro.mode.keep_one"), false);
     return;
   }
-  const segments = mode.segments.filter(function (_value, position) {
-    return position !== index;
-  });
+  const focusIndex = roundIndex * 2;
+  const segments = mode.segments.slice();
+  if (focusIndex + 1 < segments.length) {
+    segments.splice(focusIndex, 2);
+  } else {
+    segments.splice(Math.max(0, focusIndex - 1), 2);
+  }
   const data = await call("update_duration_mode", mode.uid, { segments: segments });
   if (data) apply(data);
 }
@@ -155,16 +170,6 @@ async function pomodoroUpdateSegment(index, minutes) {
   const value = Math.max(1, Math.min(180, Math.round(minutes) || 1));
   const segments = mode.segments.slice();
   segments[index] = value;
-  const data = await call("update_duration_mode", mode.uid, { segments: segments });
-  if (data) apply(data);
-}
-
-async function pomodoroReorderSegments(order) {
-  const mode = state.activeKind === "duration_mode" ? pomodoroModeByUid(state.active) : null;
-  if (!mode) return;
-  const segments = order.map(function (index) {
-    return mode.segments[Number(index)];
-  });
   const data = await call("update_duration_mode", mode.uid, { segments: segments });
   if (data) apply(data);
 }

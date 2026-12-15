@@ -91,6 +91,9 @@ def test_song_stats_expose_total_plays(tmp_path, music_factory):
     api.library.upsert_music(music_factory("a"))
     api.library.save()
     api.totals.add(SONG, 4)
+    source = api.playlists.create("来源", "manual")
+    source.entries = [SONG]
+    api.playlists.set_default_source(source.uid)
 
     assert api.get_music_stats(SONG)["total_plays"] == 4
     rows = api.get_playlist_stats(api.playlists.default().uid)["rows"]

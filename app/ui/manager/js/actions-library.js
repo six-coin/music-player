@@ -44,6 +44,7 @@ function playlistsWithSong(md5) {
 function playlistReferrers(uid) {
   return ((state.data && state.data.playlists) || []).filter(function (playlist) {
     if (playlist.uid === uid) return false;
+    if (playlist.builtin && playlist.source_uid === uid) return true;
     return (playlist.filters || []).some(function (condition) {
       return condition.target === "playlist" && (condition.values || []).indexOf(uid) !== -1;
     });
@@ -94,7 +95,9 @@ function openCreatePlaylist() {
       '<button class="seg-item is-active" type="button" data-kind="manual">' +
       esc(T("playlist.kind_manual")) + "</button>" +
       '<button class="seg-item" type="button" data-kind="filter">' +
-      esc(T("playlist.kind_filter")) + "</button></div></div></div>",
+      esc(T("playlist.kind_filter")) + "</button>" +
+      '<button class="seg-item" type="button" data-kind="weighted">' +
+      esc(T("playlist.kind_weighted")) + "</button></div></div></div>",
     actions: [
       { label: T("action.cancel"), onClick: closeModal },
       {
@@ -333,9 +336,13 @@ async function openPlaylistPreview(playlist) {
       '<ul class="report-list">' +
       result.items
         .map(function (music) {
+          const weight =
+            result.weighted && music.weight !== undefined
+              ? " · " + T("playlist.weight_value", { weight: music.weight })
+              : "";
           return (
             "<li>" + esc(music.title) +
-            (music.authors_text ? " · " + esc(music.authors_text) : "") + "</li>"
+            (music.authors_text ? " · " + esc(music.authors_text) : "") + weight + "</li>"
           );
         })
         .join("") +

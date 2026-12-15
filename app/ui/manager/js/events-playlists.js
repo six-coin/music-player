@@ -70,6 +70,13 @@ function bindPlaylistEvents() {
   playlistDetail.addEventListener("selectchange", async function (event) {
     const playlist = playlistByUid(state.active);
     if (!playlist) return;
+    const source = event.target.closest("[data-default-source]");
+    if (source) {
+      await flushPlaylistName();
+      const data = await call("update_playlist_source", playlist.uid, source.dataset.value);
+      if (data) apply(data);
+      return;
+    }
     const mode = event.target.closest("[data-filter-mode]");
     if (mode) {
       await flushPlaylistName();
@@ -102,6 +109,20 @@ function bindPlaylistEvents() {
       return;
     }
 
+    const weight = event.target.closest("[data-filter-weight]");
+    if (weight) {
+      const value = Number(weight.value);
+      if (!Number.isFinite(value)) {
+        renderPlaylistDetail();
+        return;
+      }
+      const data = await call("update_filter", playlist.uid, Number(weight.dataset.filterWeight), {
+        weight: value,
+      });
+      if (data) apply(data);
+      return;
+    }
+
     const field = event.target.closest("[data-adapt]");
     if (field) {
       const key = field.dataset.adapt;
@@ -122,6 +143,17 @@ function bindPlaylistEvents() {
 
     if (event.target.closest("[data-stats]")) {
       openStatsDrawer(playlist);
+      return;
+    }
+
+    const hiddenSwitch = event.target.closest("[data-playlist-hidden]");
+    if (hiddenSwitch) {
+      const next = hiddenSwitch.getAttribute("aria-checked") !== "true";
+      hiddenSwitch.setAttribute("aria-checked", next ? "true" : "false");
+      const data = await call("set_playlist_hidden", playlist.uid, next);
+      if (!data) return;
+      await delay(170);
+      apply(data);
       return;
     }
 

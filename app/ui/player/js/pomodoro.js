@@ -58,6 +58,15 @@ function pomoAudio() {
   return qs("#pomo-audio");
 }
 
+/* 右下角当前歌曲名：没有歌在放时整块隐藏，有歌时鼠标移到右下角才显示。 */
+function setPomodoroNowPlaying(title) {
+  const host = qs("#pomo-now-playing");
+  const label = qs("#pomo-now-playing-title");
+  if (!host || !label) return;
+  label.textContent = title || "";
+  host.hidden = !title;
+}
+
 function pomoRing() {
   return qs("#pomo-ring");
 }
@@ -240,6 +249,7 @@ function openPomodoroStage() {
   qs("#pomo-more").hidden = true;
   qs("#pomo-more").classList.remove("is-closing");
   qs("#pomo-prep").hidden = false;
+  setPomodoroNowPlaying("");
   qs(".pomo-hud").hidden = true;
   qs("#pomo-panel").classList.remove("is-visible");
   qs("#pomo-panel-title").textContent = pomo.plan.name || "";
@@ -441,6 +451,7 @@ function pomodoroPlaybackPosition() {
 function applyPhaseResult(result, fade) {
   pomo.musicActive = !!result.play;
   if (!result.play) {
+    setPomodoroNowPlaying("");
     fadeOutAndPause(pomoAudio());
     return;
   }
@@ -465,6 +476,7 @@ function applyPomodoroCommand(command, fadeMs) {
   const music = pomoAudio();
   const fade = fadeMs === undefined ? 800 : fadeMs;
   if (!command || command.kind === "stop" || !command.url) {
+    setPomodoroNowPlaying("");
     fadeOutAndPause(music);
     return;
   }
@@ -472,6 +484,7 @@ function applyPomodoroCommand(command, fadeMs) {
   music.volume = 0;
   music.load();
   pomo.trackMd5 = command.md5 || null;
+  setPomodoroNowPlaying(command.title || "");
   // 接着放上一段没放完的那首时，计时器从已经放过的时长继续。
   pomo.playedMs = Math.max(0, Number(command.played_ms) || 0);
   pomo.lastAudioTick = performance.now();

@@ -1546,6 +1546,66 @@ body.pomo-mode {
   font-size: 12.5px;
 }
 
+/* 右下角的当前歌曲名：平时隐藏，鼠标移到右下角才浮出来。 */
+.pomo-now-playing {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  padding: 26px 26px 24px 40px;
+  pointer-events: auto;
+}
+
+.pomo-now-playing[hidden] {
+  display: none;
+}
+
+.pomo-now-playing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 320px;
+  padding: 8px 14px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(18, 20, 24, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+  transform-origin: bottom right;
+  transition:
+    opacity 0.24s var(--ease),
+    transform 0.28s var(--ease);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+}
+
+.pomo-now-playing:hover .pomo-now-playing-card,
+.pomo-now-playing:focus-within .pomo-now-playing-card {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.pomo-now-playing-label {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.pomo-now-playing-title {
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.35);
+}
+
 /* 右上角热区：鼠标靠近才让面板渐显 */
 .pomo-hotzone {
   position: absolute;

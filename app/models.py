@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,7 +15,7 @@ from typing import Any
 from app.errors import DataError
 
 AUDIO_EXTS = ("mp3", "m4a")
-PLAYLIST_KINDS = ("manual", "filter")
+PLAYLIST_KINDS = ("manual", "filter", "weighted", "default")
 FILTER_MODES = ("include", "exclude")
 FILTER_TARGETS = ("all", "music", "playlist", "tag", "author")
 
@@ -251,22 +252,40 @@ class Music:
 
 @dataclass(slots=True)
 class Filter:
+    """条件歌单的一条条件；权重歌单复用同一结构，用 ``weight`` 代替 ``mode``。"""
+
     mode: str = "include"
     target: str = "all"
     values: list[str] = field(default_factory=list)
+    weight: float = 1.0
 
-    def normalize(self) -> None:
-        self.mode = self.mode.strip().lower()
+    def normalize(self, weighted: bool = False) -> None:
         self.target = self.target.strip().lower()
         self.values = _unique([value.strip() for value in self.values])
         if self.target == "all":
             self.values = []
+        if weighted:
+            self.mode = ""
+            if isinstance(self.weight, bool) or not isinstance(self.weight, (int, float)):
+                raise DataError("条件权重必须是数字")
+            number = float(self.weight)
+            if not math.isfinite(number):
+                raise DataError("条件权重必须是有限数字")
+            self.weight = round(number, 6)
+        else:
+            self.mode = self.mode.strip().lower()
+            self.weight = 1.0
 
-    def validate(self) -> None:
-        if self.mode not in FILTER_MODES:
-            raise DataError(f"条件的包含方式不合法：{self.mode}")
+    def validate(self, weighted: bool = False) -> None:
         if self.target not in FILTER_TARGETS:
             raise DataError(f"条件的筛选对象不合法：{self.target}")
+        if weighted:
+            if isinstance(self.weight, bool) or not isinstance(self.weight, (int, float)):
+                raise DataError("条件权重必须是数字")
+            if not math.isfinite(self.weight):
+                raise DataError("条件权重必须是有限数字")
+        elif self.mode not in FILTER_MODES:
+            raise DataError(f"条件的包含方式不合法：{self.mode}")
         # 值可以为空：界面允许先把对象类型选好再去挑值，删歌也可能把某个条件的值
         # 清空。空条件命中零首歌，这是能表达的语义；如果在这里报错，整条歌单会
         # 在下次加载时被当作坏记录丢掉。
@@ -274,18 +293,23 @@ class Filter:
             if not is_md5(value):
                 raise DataError(f"条件引用了不合法的标识：{value}")
 
-    def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {"mode": self.mode, "target": self.target}
+    def to_dict(self, weighted: bool = False) -> dict[str, Any]:
+        if weighted:
+            payload: dict[str, Any] = {"target": self.target, "weight": self.weight}
+        else:
+            payload = {"mode": self.mode, "target": self.target}
         if self.target != "all":
             payload["values"] = list(self.values)
         return payload
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Filter:
+        weight = raw.get("weight")
         return cls(
             mode=_text(raw.get("mode"), "条件方式"),
             target=_text(raw.get("target"), "条件对象"),
             values=_string_list(raw.get("values"), "条件对象列表"),
+            weight=1.0 if weight is None else _number(weight, "条件权重", default=1.0),
         )
 
 
@@ -346,9 +370,11 @@ class Playlist:
     name: str | None = None
     builtin: bool = False
     kind: str = "manual"
+    source_uid: str | None = None
     entries: list[str] = field(default_factory=list)
     filters: list[Filter] = field(default_factory=list)
     adaptation: Adaptation = field(default_factory=Adaptation)
+    hidden_in_player: bool = False
     created_at: int = 0
     updated_at: int = 0
 
@@ -356,17 +382,36 @@ class Playlist:
         self.kind = self.kind.strip().lower()
         if self.builtin:
             self.name = None
+            # 默认歌单不参与「是否在播放器中显示」的设置。
+            self.hidden_in_player = False
         elif self.name is not None:
             self.name = self.name.strip()
+        if isinstance(self.source_uid, str):
+            self.source_uid = self.source_uid.strip() or None
+        else:
+            self.source_uid = None
+        if not self.builtin:
+            self.source_uid = None
         self.entries = _unique([entry.strip() for entry in self.entries])
         if self.kind == "manual":
             self.filters = []
-        else:
+        elif self.kind == "filter":
             self.entries = []
             # 条件歌单至少要有一条条件：删掉最后一条时补回「包含 · 全部歌曲」。
             # 否则保存出去的文件通不过 validate，下次加载会把整条歌单当成坏记录丢掉。
             if not self.filters:
                 self.filters = [Filter()]
+            for item in self.filters:
+                item.normalize()
+        elif self.kind == "weighted":
+            self.entries = []
+            if not self.filters:
+                self.filters = [Filter(weight=1.0)]
+            for item in self.filters:
+                item.normalize(weighted=True)
+        elif self.kind == "default":
+            self.entries = []
+            self.filters = []
         self.adaptation.normalize()
 
     def validate(self) -> None:
@@ -374,17 +419,29 @@ class Playlist:
             raise DataError(f"歌单标识不合法：{self.uid}")
         if self.kind not in PLAYLIST_KINDS:
             raise DataError(f"歌单类型不合法：{self.kind}")
-        if not self.builtin and not (self.name or "").strip():
-            raise DataError("歌单名称不能为空")
-        if self.kind == "manual":
-            for entry in self.entries:
-                if not is_md5(entry):
-                    raise DataError(f"歌单「{self.title}」引用了不合法的歌曲标识")
+        if self.builtin:
+            if self.kind != "default":
+                raise DataError(f"默认歌单的类型必须是 default：{self.kind}")
+            if self.source_uid is not None:
+                if not is_md5(self.source_uid):
+                    raise DataError(f"默认歌单的来源标识不合法：{self.source_uid}")
+                if self.source_uid == self.uid:
+                    raise DataError("默认歌单不能选择自身作为来源")
         else:
-            if not self.filters:
-                raise DataError(f"歌单「{self.title}」至少需要一个条件")
-            for item in self.filters:
-                item.validate()
+            if self.kind == "default":
+                raise DataError("只有内置默认歌单可以使用 default 类型")
+            if not (self.name or "").strip():
+                raise DataError("歌单名称不能为空")
+            if self.kind == "manual":
+                for entry in self.entries:
+                    if not is_md5(entry):
+                        raise DataError(f"歌单「{self.title}」引用了不合法的歌曲标识")
+            else:
+                if not self.filters:
+                    raise DataError(f"歌单「{self.title}」至少需要一个条件")
+                weighted = self.kind == "weighted"
+                for item in self.filters:
+                    item.validate(weighted=weighted)
         self.adaptation.validate()
 
     @property
@@ -392,14 +449,17 @@ class Playlist:
         return self.name or ""
 
     def to_dict(self) -> dict[str, Any]:
+        weighted = self.kind == "weighted"
         return {
             "uid": self.uid,
             "name": self.name,
             "builtin": self.builtin,
             "kind": self.kind,
+            "source_uid": self.source_uid,
             "entries": list(self.entries),
-            "filters": [item.to_dict() for item in self.filters],
+            "filters": [item.to_dict(weighted=weighted) for item in self.filters],
             "adaptation": self.adaptation.to_dict(),
+            "hidden_in_player": self.hidden_in_player,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -410,14 +470,17 @@ class Playlist:
         if not isinstance(raw_filters, list):
             raise DataError("歌单的 filters 必须是列表")
         name = raw.get("name")
+        source = raw.get("source_uid")
         return cls(
             uid=_text(raw.get("uid"), "歌单标识"),
             name=None if name is None else _text(name, "歌单名称"),
             builtin=bool(raw.get("builtin", False)),
             kind=_text(raw.get("kind"), "歌单类型"),
+            source_uid=None if source is None else _text(source, "默认歌单来源"),
             entries=_string_list(raw.get("entries"), "歌单曲目"),
             filters=[Filter.from_dict(item) for item in raw_filters],
             adaptation=Adaptation.from_dict(raw.get("adaptation")),
+            hidden_in_player=bool(raw.get("hidden_in_player", False)),
             created_at=_integer(raw.get("created_at"), "创建时间"),
             updated_at=_integer(raw.get("updated_at"), "修改时间"),
         )
