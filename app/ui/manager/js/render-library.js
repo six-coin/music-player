@@ -91,7 +91,9 @@ function renderTagDetail() {
             esc(T("common.drag_hint")) + '" aria-hidden="true">⋮⋮</span>' +
             '<input class="input" data-tag-name="' + esc(tag.uid) + '" data-tag-original="' +
             esc(tag.name) + '" value="' + esc(tag.name) + '" maxlength="60">' +
-            '<span class="tag-count">' + esc(T("tag.usage", { count: tag.count || 0 })) + "</span>" +
+            '<button class="tag-count tag-count-btn" type="button" data-tag-songs="' +
+            esc(tag.uid) + '" title="' + esc(T("tag.view_songs")) + '">' +
+            esc(T("tag.usage", { count: tag.count || 0 })) + "</button>" +
             '<button class="icon-btn" type="button" data-tag-remove="' + esc(tag.uid) +
             '" aria-label="' + esc(T("action.remove")) + '">×</button></div>'
           );

@@ -115,14 +115,15 @@ A tag group can be Required or Single. Violations never block saving: the row ge
 
 ## 6. Playlists
 
-Two kinds, fixed at creation time and not switchable afterwards:
+Three kinds, fixed at creation time and not switchable afterwards:
 
-| Kind       | How songs get in                                |
-|------------|-------------------------------------------------|
-| Manual     | Hand-picked; drag to reorder                    |
-| Rule-based | Collected by rules, recomputed as you edit them |
+| Kind       | How songs get in                                                                 |
+|------------|----------------------------------------------------------------------------------|
+| Manual     | Hand-picked; drag to reorder                                                     |
+| Rule-based | Collected by rules, recomputed as you edit them                                  |
+| Weighted   | Weights add up per matching rule and resolve into a random list; a song may appear zero, one or several times |
 
-There is also a built-in Default playlist containing every song. It cannot be deleted or renamed, and it is what the Simple Player plays.
+There is also a built-in Default playlist. It cannot be deleted or renamed, and it no longer keeps contents of its own: pick a source playlist in its detail page and it follows that playlist's songs and kind exactly. It keeps its own adaptive configuration UI and its adaptive stats are still recorded under the default playlist itself. The Simple Player plays it.
 
 Each rule row reads "Include/Exclude · Target · Values":
 
@@ -136,13 +137,17 @@ Each rule row reads "Include/Exclude · Target · Values":
 
 Rules evaluate top to bottom: includes add, excludes subtract. An empty rule matches nothing.
 
+Each weighted row reads "Weight · Target · Values" and has no include/exclude: each rule carries a number (negative allowed), and a song's weight is the sum of every matching rule's weight. Resolution rolls a random play list: weight `1` always appears once, `0.5` appears with 50% chance, `1.5` appears twice with 50% chance (once otherwise), and weights at or below `0` never appear. The resulting list is shuffled and may contain duplicates; the player re-rolls it every round. Adaptive skipping still works as before, independently of the weights, and auto-skip happens after weights are assigned. The Preview button lists matched songs with their weights.
+
 Each row has a handle on the left; hold it and drag to change the order of the rules.
 
 The playlist list can be reordered by dragging: grab a row, drop it where it belongs, and the order is written to `playlists.json` (the playlist column in the player follows the same order).
 
+Every non-default playlist has a "Hide in player" switch in its detail page (in the same card as its name): when enabled, the playlist no longer appears in the player's playlist column and cannot be selected there.
+
 The Adaptive skipping card in the playlist detail configures that playlist; View statistics slides a drawer in from the right with records, skip rate, total plays, full plays, auto skips and next probability per song. Each row has a "Clear" button on the right, and it asks first — even the smallest record cannot be undone.
 
-Deleting: the built-in playlist cannot be deleted. If other rule-based playlists reference this one, every referrer is listed (the box scrolls when there are many) and you must remove those references first.
+Deleting: the built-in playlist cannot be deleted. If other rule-based/weighted playlists or the default playlist reference this one, every referrer is listed (the box scrolls when there are many) and you must remove those references first.
 
 ## 7. Tags and artists
 
@@ -153,7 +158,7 @@ A tag group is a container for tags, with two switches:
 | Required | Every song needs at least one tag from this group   |
 | Single   | Every song may have at most one tag from this group |
 
-The tag group list can be reordered by dragging; inside a group, every tag has a handle to the left of its input — hold it and drag to change the order, and the order is saved when you drop.
+The tag group list can be reordered by dragging; inside a group, every tag has a handle to the left of its input — hold it and drag to change the order, and the order is saved when you drop. The "N songs" label to the right of each tag is clickable: it opens a floating list of every song using that tag; clicking a song jumps to its detail, and clicking outside or pressing `Esc` closes the list.
 
 Artists have a name and notes. The artist list is sorted by name and cannot be reordered by hand; the artist picker in song details uses the same order. Artists with no songs can be removed in one go.
 
@@ -161,7 +166,7 @@ Deleting a referenced artist or tag group lists the affected songs first; confir
 
 ## 8. Adaptive skipping
 
-Adaptive skipping filters out songs you keep skipping. It is configured **per playlist**: every playlist has its own switch and four parameters, and the same song's records in two playlists never mix.
+Adaptive skipping filters out songs you keep skipping. It is configured **per playlist**: every playlist has its own switch and four parameters, and the same song's records in two playlists never mix. The default playlist follows its source playlist's contents, but its adaptive settings and stats stay under the default playlist itself; weighted playlists compute adaptation independently of their weights.
 
 | Parameter      | Default | Range    | Meaning                                 |
 |----------------|---------|----------|-----------------------------------------|
@@ -199,7 +204,7 @@ While "Library manager → Maintenance · Debug mode" is on, neither player deci
 
 ## 9. Music Player
 
-Three columns: playlists on the left, the current track in the middle, the queue on the right. All settings live in the manager; the player only reads them.
+Three columns: playlists on the left, the current track in the middle, the queue on the right. All settings live in the manager; the player only reads them. Playlists marked "Hide in player" in the manager do not appear in the left column.
 
 The middle column is a song card. Its top line shows the current playlist plus a badge saying whether that playlist has adaptation on ("Adaptive on" / "Adaptive off" — hover for an explanation, which also mentions when debug mode is suppressing it). Below it come the title, artist, progress, controls and volume. In a large window the card and its contents stay centred, so the empty space sits outside the card instead of between the lines.
 
@@ -221,12 +226,12 @@ Closing the window quits. Reopening returns to the last playlist and position, p
 
 Pomodoros are configured in the manager and run in the player: not as a separate window, but as a full-screen layer inside the player window that returns you to the previous view when you exit.
 
-The "Pomodoro" section of the manager has an overview plus five groups (pomodoros, duration modes, backgrounds, chimes, ambience). Groups collapse, reorder by dragging within a group, and the context menu is the same one as "More" in the detail header. On the right:
+The "Pomodoro" section of the manager has an overview plus five groups (pomodoros, duration modes, backgrounds, chimes, ambience). Groups collapse (the arrow on the left of a group title flips smoothly — pointing down when collapsed and up when expanded), reorder by dragging within a group, and the context menu is the same one as "More" in the detail header. On the right:
 
 | Item          | Detail                                                                                        |
 |---------------|-----------------------------------------------------------------------------------------------|
 | Description   | A note for yourself. Pomodoros, duration modes, backgrounds, chimes and ambience all have one |
-| Duration mode | A run of minutes: odd phases focus, even phases break; 1–99 phases, 1–180 min each            |
+| Duration mode | Only odd phase counts are allowed (1–99 phases, 1–180 min each): even indices are focus, odd indices are break, so the last phase is always focus. The editor groups phases into rounds — each round is one focus plus one break, and the last round has focus only; "Add round" appends a break and a focus, the × on each round removes the whole round, and there are no drag handles |
 | Background    | Image or video; scaling can stretch, fit width, fit height, contain or cover                  |
 | Focus / Break | One playlist each. "None" means no music for that phase — there is no extra switch            |
 | Chime         | Plays at the end of prep, at every phase change and at the end of the round                   |
@@ -248,7 +253,7 @@ After pressing Start:
 1. A prep screen (120 seconds by default, skippable, centred countdown; 0 starts right away).
 2. Prep ends and the window goes full screen: background, ambience and the focus playlist start together, with the phase and countdown in the bottom-left corner.
 3. A chime marks every phase change; shortly before it the music fades down to the configured level and track changes are blocked, then it fades back up once the chime ends.
-4. Hovering the top-right corner reveals a translucent panel: two volumes, pause, full screen, exit, plus the segment counter under the title — focus shows "1/4", break shows "1/4 done", counted in focus segments (25/5/25/5/25/5/25 is 4 segments). The volume sliders accept the mouse wheel, 1% per notch. `Ctrl+C` skips a track; `Esc` does nothing until a dialog is open, where `Esc` cancels (keep going) and `Enter` confirms (done / exit).
+4. Hovering the top-right corner reveals a translucent panel: two volumes, pause, full screen, exit, plus the segment counter under the title — focus shows "1/4", break shows "1/4 done", counted in focus segments (25/5/25/5/25/5/25 is 4 segments). The volume sliders accept the mouse wheel, 1% per notch. `Ctrl+C` skips a track; `Esc` does nothing until a dialog is open, where `Esc` cancels (keep going) and `Enter` confirms (done / exit). Hovering the bottom-right corner floats a translucent card with the current song title (hidden when nothing is playing), fading and sliding in.
 5. After the last phase comes the completion card: the background stays, ambience keeps playing, music follows the break settings, and the round is written to the session history.
 
 "More" on the panel title row opens This pomodoro's settings: change the playlist and play order for the focus and break phases, then choose Done to apply immediately (if the current phase switched playlists, the music changes right away). "Skip phase" is there too; it advances exactly like a finished countdown and keeps the time already counted. `Esc` cancels and `Enter` confirms inside the dialog. It sits one layer below the exit dialog: press `Alt+F4` while it is open and the exit confirmation covers it; "Keep going" returns you to it unchanged.
@@ -265,7 +270,7 @@ The pointer hides itself after five idle seconds and comes back on any movement.
 
 ## 11. Simple Player
 
-Double-click and the default playlist starts. No menu, no picker. Everything is configured in the manager; this program only reads.
+Double-click and the default playlist starts (its contents follow the source playlist selected for the default playlist). No menu, no picker. Everything is configured in the manager; this program only reads.
 
 The console draws a single box: title, artist, playlist with "N / M", play mode, the adaptive switch, and a key hint on the last line — the hint shows the keys you actually bound.
 

@@ -117,6 +117,27 @@ function bindLibraryEvents() {
     const group = tagGroupByUid(state.active);
     if (!group) return;
 
+    const songsBtn = event.target.closest("[data-tag-songs]");
+    if (songsBtn) {
+      const tag = (group.tags || []).find(function (item) {
+        return item.uid === songsBtn.dataset.tagSongs;
+      });
+      if (!tag) return;
+      const songs = ((state.data && state.data.library.musics) || [])
+        .filter(function (music) {
+          return (music.tags || []).indexOf(tag.uid) !== -1;
+        })
+        .sort(function (a, b) {
+          return a.title.localeCompare(b.title);
+        });
+      openSongPopover(
+        songsBtn,
+        T("tag.songs_popover_title", { name: tag.name, count: songs.length }),
+        songs
+      );
+      return;
+    }
+
     const toggle = event.target.closest("[data-switch]");
     if (toggle) {
       const next = toggle.getAttribute("aria-checked") !== "true";

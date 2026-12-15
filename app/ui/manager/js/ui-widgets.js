@@ -326,7 +326,93 @@ function closeMenu() {
   menu.innerHTML = "";
 }
 
+/* 标签用量浮窗：点列表里的「n 首」弹出歌曲清单，点外面或按 Esc 收起。 */
+function closeSongPopover() {
+  const pop = qs("#song-popover");
+  if (!pop) return;
+  pop.hidden = true;
+  pop.innerHTML = "";
+  pop._anchor = null;
+}
+
+function openSongPopover(anchor, title, songs) {
+  let pop = qs("#song-popover");
+  if (!pop) {
+    pop = document.createElement("div");
+    pop.id = "song-popover";
+    pop.className = "song-popover";
+    pop.hidden = true;
+    document.body.appendChild(pop);
+    document.addEventListener("click", function (event) {
+      const node = qs("#song-popover");
+      if (!node || node.hidden) return;
+      if (node.contains(event.target)) return;
+      if (event.target.closest && event.target.closest("[data-tag-songs]")) return;
+      closeSongPopover();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeSongPopover();
+    });
+    window.addEventListener("resize", closeSongPopover);
+    window.addEventListener(
+      "scroll",
+      function (event) {
+        const node = qs("#song-popover");
+        if (node && event.target && node.contains(event.target)) return;
+        closeSongPopover();
+      },
+      true
+    );
+  }
+  if (!pop.hidden && pop._anchor === anchor) {
+    closeSongPopover();
+    return;
+  }
+  closeMenu();
+  const rows = songs
+    .map(function (music) {
+      return (
+        '<li><button class="song-popover-item" type="button" data-popover-md5="' +
+        esc(music.md5) + '"><span class="song-popover-title">' + esc(music.title) +
+        "</span>" +
+        (music.authors_text
+          ? '<span class="song-popover-sub">' + esc(music.authors_text) + "</span>"
+          : "") +
+        "</button></li>"
+      );
+    })
+    .join("");
+  pop.innerHTML =
+    '<div class="song-popover-head">' + esc(title) + "</div>" +
+    (songs.length
+      ? '<ul class="song-popover-list">' + rows + "</ul>"
+      : '<p class="song-popover-empty">' + esc(T("tag.songs_empty")) + "</p>");
+  pop.hidden = false;
+  pop._anchor = anchor;
+
+  const rect = anchor.getBoundingClientRect();
+  const width = pop.offsetWidth;
+  const height = pop.offsetHeight;
+  let left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+  let top = rect.bottom + 6;
+  if (top + height > window.innerHeight - 8 && rect.top - height - 6 > 8) {
+    top = rect.top - height - 6;
+  }
+  top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
+  pop.style.left = left + "px";
+  pop.style.top = top + "px";
+
+  pop.onclick = function (event) {
+    const item = event.target.closest("[data-popover-md5]");
+    if (!item) return;
+    const md5 = item.dataset.popoverMd5;
+    closeSongPopover();
+    selectMusic(md5);
+  };
+}
+
 function openMenu(anchor, items) {
+  closeSongPopover();
   const menu = qs("#menu");
   menu.innerHTML = items
     .map(function (item, index) {
@@ -393,6 +479,7 @@ function openModal(options) {
   window.clearTimeout(modalTimer);
   modal.classList.remove("is-closing");
   closeMenu();
+  closeSongPopover();
   qs("#app").inert = true;
   qs("#modal-title").textContent = options.title || "";
   body.innerHTML = options.body || "";

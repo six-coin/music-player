@@ -734,5 +734,8 @@
     "pomodoro.mode.remove_round": "删除这一轮",
     "pomodoro.mode.round": "第 {index} 轮",
     "pomodoro.mode.max_segments": "最多 99 段",
-    "pomodoro.now_playing": "正在播放"
+    "pomodoro.now_playing": "正在播放",
+    "tag.view_songs": "查看歌曲",
+    "tag.songs_popover_title": "{name} · {count} 首",
+    "tag.songs_empty": "没有歌曲使用这个标签"
 }

@@ -496,6 +496,11 @@ select {
   border-top: none;
 }
 
+/* 标题栏下紧跟的一段说明文字：上下都离分隔线留一点距离。 */
+.card > .card-tools + .detail-hint {
+  margin: 10px 0;
+}
+
 /* 卡片底部的操作条：分隔线在上，按钮在下。 */
 .card-foot {
   display: flex;
@@ -2206,6 +2211,93 @@ input[type="checkbox"]:disabled {
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.tag-count-btn {
+  padding: 3px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+.tag-count-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* 标签用量浮窗：点「n 首」后列出具体有哪些歌。 */
+.song-popover {
+  position: fixed;
+  z-index: 45;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 12px 28px var(--shadow-strong);
+  animation: menu-in 0.14s var(--ease);
+}
+
+.song-popover-head {
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.song-popover-list {
+  max-height: 300px;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.song-popover-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.song-popover-item:hover {
+  background: var(--surface-active);
+}
+
+.song-popover-title {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.song-popover-sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.song-popover-empty {
+  margin: 0;
+  padding: 12px 8px;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 .tag-edit-row .icon-btn {

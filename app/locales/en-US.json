@@ -734,5 +734,8 @@
     "pomodoro.mode.remove_round": "Remove this round",
     "pomodoro.mode.round": "Round {index}",
     "pomodoro.mode.max_segments": "Up to 99 phases",
-    "pomodoro.now_playing": "Now playing"
+    "pomodoro.now_playing": "Now playing",
+    "tag.view_songs": "View songs",
+    "tag.songs_popover_title": "{name} · {count} songs",
+    "tag.songs_empty": "No songs use this tag"
 }
