@@ -237,6 +237,3 @@ class StatsStore:
             }
         return result
 
-
-def default_stats_store() -> StatsStore:
-    return StatsStore(paths.STATS_DIR)

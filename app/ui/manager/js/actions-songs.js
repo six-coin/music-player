@@ -60,7 +60,7 @@ async function auditionPlay(md5) {
   }
 
   const configured = Number(settingValue("audition.volume"));
-  audio.volume = Number.isFinite(configured) ? Math.min(1, Math.max(0, configured)) : 0.2;
+  audio.volume = Number.isFinite(configured) ? Math.min(1, Math.max(0, configured)) : (snapshotDefaults().audition_volume ?? 0.2);
   const volumePercent = Math.round(audio.volume * 100);
   qs("#audition-volume").value = String(volumePercent);
   qs("#audition-volume-value").textContent = volumePercent + "%";
@@ -140,10 +140,7 @@ function openAuthorPicker(music) {
   });
 
   function filterPick() {
-    const query = qs("#pick-search").value.trim().toLowerCase();
-    qsa("#pick-available .pick-row").forEach(function (row) {
-      row.hidden = query && row.dataset.name.indexOf(query) === -1;
-    });
+    filterPickRows(qs("#pick-search"), qs("#pick-available"));
   }
 
   function renderPickLists() {
@@ -443,76 +440,63 @@ function openReplaceModal(taskId, music) {
     actions: [],
   });
 
-  let misses = 0;
-
-  async function poll() {
-    const task = await call("poll_task", taskId);
-    if (!task) {
-      misses += 1;
-      if (misses < 3) {
-        window.setTimeout(poll, 500);
-        return;
-      }
+  watchTask(taskId, {
+    onRunning: function () {},
+    onUnavailable: function () {
       // 轮询连续失败也要把弹窗解锁，否则 dismissible:false 的进度框会把用户困住。
       const line = qs("#replace-line");
       if (line) line.textContent = T("song.replace_failed");
       modalDismissible = true;
       qs("#modal-close").hidden = false;
-      return;
-    }
-    if (task.state === "running") {
-      window.setTimeout(poll, 300);
-      return;
-    }
+    },
+    onDone: async function (task) {
+      const line = qs("#replace-line");
+      const bar = qs("#replace-bar");
+      if (bar) {
+        bar.classList.remove("is-indeterminate");
+        bar.style.width = "100%";
+      }
 
-    const line = qs("#replace-line");
-    const bar = qs("#replace-bar");
-    if (bar) {
-      bar.classList.remove("is-indeterminate");
-      bar.style.width = "100%";
-    }
+      if (task.state === "failed" || (task.errors && task.errors.length)) {
+        line.textContent = T("song.replace_failed");
+        const note = document.createElement("p");
+        note.className = "modal-note";
+        note.textContent = (task.errors || []).join("；");
+        qs("#replace-report").appendChild(note);
+      } else if (task.state === "cancelled" || task.state === "missing") {
+        line.textContent = T("song.replace_failed");
+      } else {
+        const report = task.result || {};
+        line.textContent = T("song.replace_done");
+        const body = document.createElement("div");
+        body.innerHTML =
+          '<p class="modal-note">' + esc(report.title || music.title) + "</p>" +
+          '<ul class="report-list">' +
+          "<li>" +
+          esc(
+            T("song.replace_report", {
+              playlists: report.playlists || 0,
+              stats: report.stats || 0,
+            })
+          ) +
+          "</li><li>" +
+          esc(report.recycled ? T("song.replace_recycled") : T("song.replace_recycled_no")) +
+          "</li></ul>";
+        qs("#replace-report").appendChild(body);
+        const data = await call("get_state");
+        if (data) apply(data);
+      }
 
-    if (task.state === "failed" || (task.errors && task.errors.length)) {
-      line.textContent = T("song.replace_failed");
-      const note = document.createElement("p");
-      note.className = "modal-note";
-      note.textContent = (task.errors || []).join("；");
-      qs("#replace-report").appendChild(note);
-    } else if (task.state === "cancelled" || task.state === "missing") {
-      line.textContent = T("song.replace_failed");
-    } else {
-      const report = task.result || {};
-      line.textContent = T("song.replace_done");
-      const body = document.createElement("div");
-      body.innerHTML =
-        '<p class="modal-note">' + esc(report.title || music.title) + "</p>" +
-        '<ul class="report-list">' +
-        "<li>" +
-        esc(
-          T("song.replace_report", {
-            playlists: report.playlists || 0,
-            stats: report.stats || 0,
-          })
-        ) +
-        "</li><li>" +
-        esc(report.recycled ? T("song.replace_recycled") : T("song.replace_recycled_no")) +
-        "</li></ul>";
-      qs("#replace-report").appendChild(body);
-      const data = await call("get_state");
-      if (data) apply(data);
-    }
-
-    const actions = qs("#modal-actions");
-    const button = document.createElement("button");
-    button.className = "btn primary";
-    button.textContent = T("action.close");
-    button.addEventListener("click", closeModal);
-    actions.appendChild(button);
-    modalDismissible = true;
-    qs("#modal-close").hidden = false;
-  }
-
-  poll();
+      const actions = qs("#modal-actions");
+      const button = document.createElement("button");
+      button.className = "btn primary";
+      button.textContent = T("action.close");
+      button.addEventListener("click", closeModal);
+      actions.appendChild(button);
+      modalDismissible = true;
+      qs("#modal-close").hidden = false;
+    },
+  });
 }
 
 /* 导出：后端弹目录选择框，把原文件按「歌名 - 作者.后缀」复制过去。 */

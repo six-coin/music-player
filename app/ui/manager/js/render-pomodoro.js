@@ -254,18 +254,10 @@ function renderPomodoroDetail() {
       return;
     }
   }
-  if (kind === "ring" && uid) {
-    const ring = pomodoroRingByUid(uid);
-    if (ring) {
-      setPaneHTML(pane, pomodoroAudioMarkup(ring, "ring"));
-      bindWheelVolume(pane.querySelector("[data-pomo-audition-volume]"));
-      return;
-    }
-  }
-  if (kind === "environment" && uid) {
-    const environment = pomodoroEnvironmentByUid(uid);
-    if (environment) {
-      setPaneHTML(pane, pomodoroAudioMarkup(environment, "environment"));
+  if ((kind === "ring" || kind === "environment") && uid) {
+    const asset = kind === "ring" ? pomodoroRingByUid(uid) : pomodoroEnvironmentByUid(uid);
+    if (asset) {
+      setPaneHTML(pane, pomodoroAudioMarkup(asset, kind));
       bindWheelVolume(pane.querySelector("[data-pomo-audition-volume]"));
       return;
     }
@@ -387,47 +379,27 @@ function pomoField(label, control, hint) {
 }
 
 function pomoPlaylistOptions() {
-  return [{ value: "", label: T("pomodoro.none") }].concat(
-    (pomodoroOptions().playlists || []).map(function (playlist) {
-      return { value: playlist.uid, label: playlist.title };
-    })
-  );
+  return noneFirstOptions(pomodoroOptions().playlists, "uid", "title");
 }
 
 function pomoBackgroundOptions() {
-  return [{ value: "", label: T("pomodoro.none") }].concat(
-    pomodoroBackgrounds().map(function (background) {
-      return { value: background.uid, label: background.name };
-    })
-  );
+  return noneFirstOptions(pomodoroBackgrounds(), "uid", "name");
 }
 
 function pomoRingOptions() {
-  return [{ value: "", label: T("pomodoro.none") }].concat(
-    pomodoroRings().map(function (ring) {
-      return { value: ring.uid, label: ring.name };
-    })
-  );
+  return noneFirstOptions(pomodoroRings(), "uid", "name");
 }
 
 function pomoEnvironmentOptions() {
-  return [{ value: "", label: T("pomodoro.none") }].concat(
-    pomodoroEnvironments().map(function (environment) {
-      return { value: environment.uid, label: environment.name };
-    })
-  );
+  return noneFirstOptions(pomodoroEnvironments(), "uid", "name");
 }
 
 function pomoModeOptions() {
-  return pomodoroModes().map(function (mode) {
-    return { value: mode.uid, label: mode.name + " · " + mode.summary };
-  });
+  return pomodoroModeOptionsFor(pomodoroModes());
 }
 
 function pomoValueOptions(prefix, values) {
-  return values.map(function (value) {
-    return { value: value, label: T(prefix + "." + value) };
-  });
+  return pomodoroValueOptions(prefix, values);
 }
 
 /* 描述：番茄钟、时长模式、背景、提示音、环境音共用同一个文本域，
@@ -577,11 +549,13 @@ function pomodoroStatsCard(stats) {
 /* ---------- 时长模式详情 ---------- */
 
 function pomoModeSegmentRow(index, minutes, focus) {
+  const segmentRange = pomodoroLimit("segment_minutes", [1, 180]);
   return (
     '<div class="pomo-seg-row" data-pomo-segment-row="1" data-pomo-segment="' + index + '">' +
     '<span class="pomo-seg-type' + (focus ? " is-focus" : "") + '">' +
     esc(T(focus ? "pomodoro.mode.focus" : "pomodoro.mode.rest")) + "</span>" +
-    '<input class="input pomo-seg-input" type="number" min="1" max="180" step="1" value="' +
+    '<input class="input pomo-seg-input" type="number" min="' + segmentRange[0] +
+    '" max="' + segmentRange[1] + '" step="1" value="' +
     minutes + '" data-pomo-segment-minutes="' + index + '">' +
     '<span class="pomo-seg-unit">' + esc(T("pomodoro.mode.minutes")) + "</span>" +
     "</div>"
@@ -615,7 +589,7 @@ function pomodoroModeMarkup(mode) {
         "</div>"
     );
   }
-  const canAdd = segments.length + 2 <= 99;
+  const canAdd = segments.length + 2 <= pomodoroLimit("mode_segments", [1, 99])[1];
   return (
     pomodoroHeader(
       mode.name,
@@ -712,7 +686,7 @@ function pomodoroBackgroundMarkup(background) {
 
 function pomodoroAuditionMarkup(asset) {
   const configured = Number(settingValue("audition.volume"));
-  const volume = Number.isFinite(configured) ? Math.min(1, Math.max(0, configured)) : 0.2;
+  const volume = Number.isFinite(configured) ? Math.min(1, Math.max(0, configured)) : (snapshotDefaults().audition_volume ?? 0.2);
   return (
     '<div class="pomo-audition" data-pomo-audition="1" data-audition-url="' + esc(asset.url) +
     '" data-audition-uid="' + esc(asset.uid) + '">' +

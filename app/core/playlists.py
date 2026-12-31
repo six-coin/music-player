@@ -373,9 +373,7 @@ class PlaylistStore:
         if playlist.kind == "manual":
             return {md5 for md5 in playlist.entries if md5 in library.musics}
         if playlist.kind == "default":
-            if playlist.uid in stack:
-                chain = " → ".join((*stack, playlist.uid))
-                raise PlaylistCycleError(f"歌单存在循环引用：{chain}", (*stack, playlist.uid))
+            self._check_cycle(playlist.uid, stack)
             source = self._source_of(playlist)
             if source is None:
                 return set()
@@ -385,12 +383,15 @@ class PlaylistStore:
             return {md5 for md5, weight in weights.items() if weight > 0}
         return self._resolve_filter(playlist, library, stack)
 
+    def _check_cycle(self, uid: str, stack: tuple[str, ...]) -> None:
+        if uid in stack:
+            chain = " → ".join((*stack, uid))
+            raise PlaylistCycleError(f"歌单存在循环引用：{chain}", (*stack, uid))
+
     def _resolve_weights(
         self, playlist: Playlist, library: Library, stack: tuple[str, ...]
     ) -> dict[str, float]:
-        if playlist.uid in stack:
-            chain = " → ".join((*stack, playlist.uid))
-            raise PlaylistCycleError(f"歌单存在循环引用：{chain}", (*stack, playlist.uid))
+        self._check_cycle(playlist.uid, stack)
         current_stack = (*stack, playlist.uid)
         weights: dict[str, float] = {}
         for condition in playlist.filters:
@@ -405,10 +406,7 @@ class PlaylistStore:
     def _resolve_filter(
         self, playlist: Playlist, library: Library, stack: tuple[str, ...]
     ) -> set[str]:
-        if playlist.uid in stack:
-            chain = " → ".join((*stack, playlist.uid))
-            raise PlaylistCycleError(f"歌单存在循环引用：{chain}", (*stack, playlist.uid))
-
+        self._check_cycle(playlist.uid, stack)
         current_stack = (*stack, playlist.uid)
         result: set[str] = set()
         for condition in playlist.filters:

@@ -211,10 +211,7 @@ function openSongPicker(playlist) {
     ],
     onMount: function () {
       qs("#pick-song-search").addEventListener("input", function () {
-        const query = this.value.trim().toLowerCase();
-        qsa("#pick-song-list .pick-row").forEach(function (row) {
-          row.hidden = Boolean(query) && row.dataset.name.indexOf(query) === -1;
-        });
+        filterPickRows(this, qs("#pick-song-list"));
       });
       qs("#modal-body").onclick = function (event) {
         const row = event.target.closest("[data-song-pick]");
@@ -305,10 +302,7 @@ function openValuePicker(playlist, index, condition) {
     ],
     onMount: function () {
       qs("#pick-value-search").addEventListener("input", function () {
-        const query = this.value.trim().toLowerCase();
-        qsa("#pick-value-list .pick-row").forEach(function (row) {
-          row.hidden = Boolean(query) && row.dataset.name.indexOf(query) === -1;
-        });
+        filterPickRows(this, qs("#pick-value-list"));
       });
       qs("#modal-body").onclick = function (event) {
         const row = event.target.closest("[data-value-pick]");
@@ -446,20 +440,21 @@ function openCreateTagGroup() {
   });
 }
 
-function confirmDeleteTagGroup(group) {
-  const songs = songsUsingTagGroup(group);
+/* 删除时如果被引用：先提示影响范围，后端拒绝后再弹「强制删除」确认框。 */
+function confirmWithForce(options) {
+  const body = function (message) {
+    return '<p class="modal-note">' + esc(message) + "</p>" + dependencyMarkup(options.deps);
+  };
   openModal({
-    title: T("tag.delete_group"),
-    body:
-      '<p class="modal-note">' + esc(T("tag.delete_confirm", { name: group.name })) + "</p>" +
-      dependencyMarkup(songDeps(songs)),
+    title: options.title,
+    body: body(options.message),
     actions: [
       { label: T("action.cancel"), onClick: closeModal },
       {
-        label: T("tag.delete_group"),
+        label: options.confirmLabel,
         danger: true,
         onClick: async function () {
-          const data = await call("delete_tag_group", group.uid, false);
+          const data = await call(options.method, options.uid, false);
           if (!data) return;
           if (data.ok) {
             closeModal();
@@ -467,17 +462,15 @@ function confirmDeleteTagGroup(group) {
             return;
           }
           openModal({
-            title: T("tag.delete_group"),
-            body:
-              '<p class="modal-note">' + esc(data.message) + "</p>" +
-              dependencyMarkup(songDeps(songs)),
+            title: options.title,
+            body: body(data.message),
             actions: [
               { label: T("action.cancel"), onClick: closeModal },
               {
-                label: T("tag.delete_force"),
+                label: options.forceLabel,
                 danger: true,
                 onClick: async function () {
-                  const forced = await call("delete_tag_group", group.uid, true);
+                  const forced = await call(options.method, options.uid, true);
                   if (forced) {
                     closeModal();
                     apply(forced);
@@ -489,6 +482,19 @@ function confirmDeleteTagGroup(group) {
         },
       },
     ],
+  });
+}
+
+function confirmDeleteTagGroup(group) {
+  const songs = songsUsingTagGroup(group);
+  confirmWithForce({
+    title: T("tag.delete_group"),
+    confirmLabel: T("tag.delete_group"),
+    forceLabel: T("tag.delete_force"),
+    message: T("tag.delete_confirm", { name: group.name }),
+    deps: songDeps(songs),
+    method: "delete_tag_group",
+    uid: group.uid,
   });
 }
 
@@ -601,47 +607,13 @@ async function launchProgram(method) {
 
 function confirmDeleteAuthor(author) {
   const songs = songsByAuthor(author.uid);
-  openModal({
+  confirmWithForce({
     title: T("author.delete"),
-    body:
-      '<p class="modal-note">' + esc(T("author.delete_confirm", { name: author.name })) + "</p>" +
-      dependencyMarkup(songDeps(songs)),
-    actions: [
-      { label: T("action.cancel"), onClick: closeModal },
-      {
-        label: T("author.delete"),
-        danger: true,
-        onClick: async function () {
-          const data = await call("delete_author", author.uid, false);
-          if (!data) return;
-          if (data.ok) {
-            closeModal();
-            apply(data);
-            return;
-          }
-          openModal({
-            title: T("author.delete"),
-            body:
-              '<p class="modal-note">' + esc(data.message) + "</p>" +
-              dependencyMarkup(songDeps(songs)),
-            actions: [
-              { label: T("action.cancel"), onClick: closeModal },
-              {
-                label: T("author.delete_force"),
-                danger: true,
-                onClick: async function () {
-                  const forced = await call("delete_author", author.uid, true);
-                  if (forced) {
-                    closeModal();
-                    apply(forced);
-                  }
-                },
-              },
-            ],
-          });
-        },
-      },
-    ],
+    confirmLabel: T("author.delete"),
+    forceLabel: T("author.delete_force"),
+    message: T("author.delete_confirm", { name: author.name }),
+    deps: songDeps(songs),
+    method: "delete_author",
+    uid: author.uid,
   });
 }
-

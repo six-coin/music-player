@@ -21,6 +21,8 @@ from app.core.pomodoro import (
     BACKGROUND_MODES,
     FONTS,
     HUD_SCALE_DEFAULT,
+    HUD_SCALE_MAX,
+    HUD_SCALE_MIN,
     PLAY_ORDERS,
     VOLUME_DEFAULT,
     PhaseAudio,
@@ -29,20 +31,9 @@ from app.core.pomodoro import (
 )
 from app.core.pomodoro_sessions import SessionLog, SessionRecord
 from app.ui.media import MediaHub
+from app.validation import non_negative_int
 
 logger = logging.getLogger(__name__)
-
-
-def _milliseconds(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0
-    return max(0, int(value))
-
-
-def _seconds(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0
-    return max(0, int(value))
 
 
 def _number(value: object, fallback: float) -> float:
@@ -50,6 +41,47 @@ def _number(value: object, fallback: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return fallback
     return float(value)
+
+
+def _visible_playlist(playlists: dict, value: object) -> str | None:
+    """歌单标识必须存在且未对播放器隐藏。"""
+    if isinstance(value, str) and value in playlists and not playlists[value].hidden_in_player:
+        return value
+    return None
+
+
+def _merge_phase(
+    playlists: dict,
+    base: object,
+    raw: object,
+    *,
+    clear_invalid: bool = False,
+) -> dict[str, Any]:
+    """把一次覆盖合并进时段配置。
+
+    ``base`` 是原配置（``{"playlist", "order"}`` 或 ``PhaseAudio`` 的字段字典），
+    ``raw`` 是前端传来的覆盖。歌单选空表示不放；非法值默认保留原配置，
+    ``clear_invalid=True`` 时（「本次番茄钟设置」的整段替换）清成「无」。
+    """
+    current = dict(base) if isinstance(base, dict) else {"playlist": None, "order": "shuffle"}
+    current.setdefault("playlist", None)
+    current.setdefault("order", "shuffle")
+    if not isinstance(raw, dict):
+        return {"playlist": current["playlist"], "order": current["order"]}
+    if "playlist" in raw:
+        value = raw.get("playlist")
+        if value in ("", None):
+            current["playlist"] = None
+        else:
+            valid = _visible_playlist(playlists, value)
+            if valid is not None:
+                current["playlist"] = valid
+            elif clear_invalid:
+                current["playlist"] = None
+    order = raw.get("order")
+    if order in PLAY_ORDERS:
+        current["order"] = order
+    return {"playlist": current["playlist"], "order": current["order"]}
 
 
 class PomodoroApiMixin:
@@ -152,6 +184,8 @@ class PomodoroApiMixin:
                 "music_volume": self.pomodoro.music_volume,
                 "environment_volume": self.pomodoro.environment_volume,
                 "hud_scale": self.pomodoro.hud_scale,
+                "hud_scale_min": HUD_SCALE_MIN,
+                "hud_scale_max": HUD_SCALE_MAX,
             },
         }
 
@@ -297,7 +331,7 @@ class PomodoroApiMixin:
                 self._pomo_session.restore(
                     playlist_uid,
                     saved.get("md5"),
-                    _milliseconds(saved.get("position_ms")),
+                    non_negative_int(saved.get("position_ms")),
                     autoplay=True,
                 )
                 if (
@@ -312,7 +346,7 @@ class PomodoroApiMixin:
                 command = self._command_payload(self._pomo_session.command)
                 if command is not None and self._pomo_session.current_md5 == saved.get("md5"):
                     # 上一段放了一半就换段：这一首的计时器从已放的时长接着走。
-                    command["played_ms"] = _milliseconds(saved.get("played_ms"))
+                    command["played_ms"] = non_negative_int(saved.get("played_ms"))
                 return {
                     "ok": True,
                     "phase": phase,
@@ -349,11 +383,11 @@ class PomodoroApiMixin:
             playlist_uid = self._pomo_session.playlist_uid
             if not playlist_uid:
                 return {"ok": True, "recorded": False}
-            played = _milliseconds(previous.get("played_ms"))
+            played = non_negative_int(previous.get("played_ms"))
             if not final and self._later_segment_plays(playlist_uid):
                 self._pomo_resume[playlist_uid] = {
                     "md5": md5,
-                    "position_ms": _milliseconds(previous.get("position_ms")),
+                    "position_ms": non_negative_int(previous.get("position_ms")),
                     "played_ms": played,
                 }
                 return {"ok": True, "recorded": False}
@@ -398,22 +432,7 @@ class PomodoroApiMixin:
             return self.pomodoro_phase(self._pomo_phase)
 
     def _clean_phase(self, raw: object, base: object) -> dict[str, Any]:
-        current = dict(base) if isinstance(base, dict) else {"playlist": None, "order": "shuffle"}
-        if not isinstance(raw, dict):
-            return current
-        if "playlist" in raw:
-            value = raw.get("playlist")
-            current["playlist"] = (
-                value
-                if isinstance(value, str)
-                and value in self.playlists.items
-                and not self.playlists.items[value].hidden_in_player
-                else None
-            )
-        order = raw.get("order")
-        if order in PLAY_ORDERS:
-            current["order"] = order
-        return current
+        return _merge_phase(self.playlists.items, base, raw, clear_invalid=True)
 
     def _remember_playback(self, previous: object) -> None:
         """记住「刚离开那一段停在哪儿」，切回来时接着放。
@@ -432,31 +451,14 @@ class PomodoroApiMixin:
             return
         self._pomo_resume[playlist] = {
             "md5": md5,
-            "position_ms": _milliseconds(previous.get("position_ms")),
-            "played_ms": _milliseconds(previous.get("played_ms")),
+            "position_ms": non_negative_int(previous.get("position_ms")),
+            "played_ms": non_negative_int(previous.get("played_ms")),
         }
 
     def _phase_config(self, phase: str, overrides: dict[str, Any]) -> dict[str, Any]:
         plan = self._pomo_plan or {}
         base = plan.get(phase) or {"playlist": None, "order": "shuffle"}
-        raw = overrides.get(phase)
-        if not isinstance(raw, dict):
-            return base
-        playlist = base.get("playlist")
-        if "playlist" in raw:
-            value = raw.get("playlist")
-            if value in ("", None):
-                playlist = None
-            elif (
-                isinstance(value, str)
-                and value in self.playlists.items
-                and not self.playlists.items[value].hidden_in_player
-            ):
-                playlist = value
-        order = raw.get("order")
-        if order not in PLAY_ORDERS:
-            order = base.get("order", "shuffle")
-        return {"playlist": playlist, "order": order}
+        return _merge_phase(self.playlists.items, base, overrides.get(phase))
 
     # ---------- 音乐 ----------
 
@@ -465,7 +467,7 @@ class PomodoroApiMixin:
             if self._pomo_active is None:
                 return {"ok": False}
             if isinstance(md5, str) and md5 and md5 == self._pomo_session.current_md5:
-                self._record_pomodoro(md5, _milliseconds(played_ms), natural=False)
+                self._record_pomodoro(md5, non_negative_int(played_ms), natural=False)
                 self._pomo_session.next()
             return {"ok": True, "command": self._command_payload(self._pomo_session.command)}
 
@@ -474,7 +476,7 @@ class PomodoroApiMixin:
             if self._pomo_active is None:
                 return {"ok": False}
             if isinstance(md5, str) and md5 and md5 == self._pomo_session.current_md5:
-                self._record_pomodoro(md5, _milliseconds(played_ms), natural=True)
+                self._record_pomodoro(md5, non_negative_int(played_ms), natural=True)
                 self._pomo_session.on_ended()
             return {"ok": True, "command": self._command_payload(self._pomo_session.command)}
 
@@ -518,8 +520,8 @@ class PomodoroApiMixin:
             try:
                 self.pomodoro.add_time(
                     uid,
-                    focus_ms=_milliseconds(focus_ms),
-                    rest_ms=_milliseconds(rest_ms),
+                    focus_ms=non_negative_int(focus_ms),
+                    rest_ms=non_negative_int(rest_ms),
                     completed=bool(completed),
                 )
             except Exception:  # 统计写不进去不该把计时器打断
@@ -570,14 +572,14 @@ class PomodoroApiMixin:
             return {"ok": False}
         with self._lock:
             if not self._append_session(
-                uid, started_at, _milliseconds(focus_ms), _milliseconds(rest_ms)
+                uid, started_at, non_negative_int(focus_ms), non_negative_int(rest_ms)
             ):
                 return {"ok": False}
             return {"ok": True}
 
     def _append_session(self, uid: str, started_at: object, focus: int, rest: int) -> bool:
         ended_at = int(time.time())
-        started = _seconds(started_at) or max(0, ended_at - (focus + rest) // 1000)
+        started = non_negative_int(started_at) or max(0, ended_at - (focus + rest) // 1000)
         record = SessionRecord(
             uid=uid,
             started_at=started,
@@ -604,8 +606,8 @@ class PomodoroApiMixin:
         没走完但专注时间超过偏好里的门槛（默认 20 分钟）时，也记一条播放记录，
         只写学习 / 休息时长——记录里没有「完整」这个字段。
         """
-        focus = _milliseconds(focus_ms)
-        rest = _milliseconds(rest_ms)
+        focus = non_negative_int(focus_ms)
+        rest = non_negative_int(rest_ms)
         with self._lock:
             completed = self._pomo_done
             target = uid if isinstance(uid, str) and uid else (self._pomo_active or "")
@@ -717,21 +719,11 @@ class PomodoroApiMixin:
         return fallback
 
     def _phase_plan(self, base: PhaseAudio, raw: object) -> dict[str, Any]:
-        playlist = base.playlist
-        order = base.order
-        if isinstance(raw, dict):
-            if "playlist" in raw:
-                value = raw.get("playlist")
-                if value in ("", None):
-                    playlist = None
-                elif (
-                    isinstance(value, str)
-                    and value in self.playlists.items
-                    and not self.playlists.items[value].hidden_in_player
-                ):
-                    playlist = value
-            if raw.get("order") in PLAY_ORDERS:
-                order = str(raw.get("order"))
-        if playlist is not None and playlist not in self.playlists.items:
-            playlist = None
-        return {"playlist": playlist, "order": order}
+        result = _merge_phase(
+            self.playlists.items,
+            {"playlist": base.playlist, "order": base.order},
+            raw,
+        )
+        if result["playlist"] is not None and result["playlist"] not in self.playlists.items:
+            result["playlist"] = None
+        return result

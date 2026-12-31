@@ -107,7 +107,8 @@ function openCreateDurationMode() {
             input.classList.add("invalid");
             return;
           }
-          const data = await call("create_duration_mode", name, [25, 5, 25, 5, 25, 5, 25]);
+          const segments = pomodoroLimit("default_segments", [25, 5, 25, 5, 25, 5, 25]).slice();
+          const data = await call("create_duration_mode", name, segments);
           if (data && data.ok) {
             closeModal();
             apply(data);
@@ -130,13 +131,17 @@ function openCreateDurationMode() {
 async function pomodoroAddRound() {
   const mode = state.activeKind === "duration_mode" ? pomodoroModeByUid(state.active) : null;
   if (!mode) return;
-  if (mode.segments.length + 2 > 99) {
+  if (mode.segments.length + 2 > pomodoroLimit("mode_segments", [1, 99])[1]) {
     toast(T("pomodoro.mode.max_segments"), false);
     return;
   }
+  const segmentRange = pomodoroLimit("segment_minutes", [1, 180]);
   const rest =
     mode.segments.length >= 2
-      ? Math.max(1, Math.min(180, mode.segments[mode.segments.length - 2]))
+      ? Math.max(
+          segmentRange[0],
+          Math.min(segmentRange[1], mode.segments[mode.segments.length - 2])
+        )
       : 5;
   const segments = mode.segments.concat([rest, 25]);
   const data = await call("update_duration_mode", mode.uid, { segments: segments });
@@ -167,7 +172,8 @@ async function pomodoroRemoveRound(roundIndex) {
 async function pomodoroUpdateSegment(index, minutes) {
   const mode = state.activeKind === "duration_mode" ? pomodoroModeByUid(state.active) : null;
   if (!mode) return;
-  const value = Math.max(1, Math.min(180, Math.round(minutes) || 1));
+  const segmentRange = pomodoroLimit("segment_minutes", [1, 180]);
+  const value = Math.max(segmentRange[0], Math.min(segmentRange[1], Math.round(minutes) || 1));
   const segments = mode.segments.slice();
   segments[index] = value;
   const data = await call("update_duration_mode", mode.uid, { segments: segments });
@@ -393,58 +399,49 @@ function openPomodoroImportModal(taskId) {
 }
 
 function runPomodoroImportTask(taskId) {
-  let misses = 0;
-  async function poll() {
-    const task = await call("poll_task", taskId);
-    if (!task) {
-      misses += 1;
-      if (misses < 3) {
-        window.setTimeout(poll, 500);
-        return;
-      }
-      qs("#pomo-import-line").textContent = T("pomodoro.import.failed");
-      modalDismissible = true;
-      qs("#modal-close").hidden = false;
-      return;
-    }
-    if (task.state === "running") {
+  watchTask(taskId, {
+    onRunning: function (task) {
       const percent = task.total ? Math.round((task.done / task.total) * 100) : 0;
       qs("#pomo-import-line").textContent = T("pomodoro.import.running", {
         current: task.current || "",
       });
       qs("#pomo-import-bar").style.width = Math.max(8, percent) + "%";
-      window.setTimeout(poll, 300);
-      return;
-    }
-    qs("#pomo-import-bar").style.width = "100%";
-    qs("#pomo-import-line").textContent = T(
-      task.state === "failed" ? "pomodoro.import.failed" : "pomodoro.import.done"
-    );
-    const errors = task.errors || [];
-    if (errors.length) {
-      const list = document.createElement("ul");
-      list.className = "report-list";
-      errors.forEach(function (item) {
-        const li = document.createElement("li");
-        li.textContent = item;
-        list.appendChild(li);
-      });
-      qs("#pomo-import-errors").appendChild(list);
-    }
-    const actions = qs("#modal-actions");
-    const button = document.createElement("button");
-    button.className = "btn primary";
-    button.textContent = T("action.close");
-    button.addEventListener("click", closeModal);
-    actions.appendChild(button);
-    modalDismissible = true;
-    qs("#modal-close").hidden = false;
-    if (task.state !== "failed") {
-      const data = await call("get_state");
-      if (data) apply(data);
-    }
-  }
-  poll();
+    },
+    onDone: async function (task) {
+      qs("#pomo-import-bar").style.width = "100%";
+      qs("#pomo-import-line").textContent = T(
+        task.state === "failed" ? "pomodoro.import.failed" : "pomodoro.import.done"
+      );
+      const errors = task.errors || [];
+      if (errors.length) {
+        const list = document.createElement("ul");
+        list.className = "report-list";
+        errors.forEach(function (item) {
+          const li = document.createElement("li");
+          li.textContent = item;
+          list.appendChild(li);
+        });
+        qs("#pomo-import-errors").appendChild(list);
+      }
+      const actions = qs("#modal-actions");
+      const button = document.createElement("button");
+      button.className = "btn primary";
+      button.textContent = T("action.close");
+      button.addEventListener("click", closeModal);
+      actions.appendChild(button);
+      modalDismissible = true;
+      qs("#modal-close").hidden = false;
+      if (task.state !== "failed") {
+        const data = await call("get_state");
+        if (data) apply(data);
+      }
+    },
+    onUnavailable: function () {
+      qs("#pomo-import-line").textContent = T("pomodoro.import.failed");
+      modalDismissible = true;
+      qs("#modal-close").hidden = false;
+    },
+  });
 }
 
 /* ---------- 内嵌试听 ---------- */
@@ -491,7 +488,7 @@ function togglePomodoroAudition() {
   }
   state.pomoAuditionUid = host.dataset.auditionUid || null;
   const configured = Number(settingValue("audition.volume"));
-  audio.volume = Number.isFinite(configured) ? Math.min(1, Math.max(0, configured)) : 0.2;
+  audio.volume = Number.isFinite(configured) ? Math.min(1, Math.max(0, configured)) : (snapshotDefaults().audition_volume ?? 0.2);
   if (audio.paused) {
     audio.play().catch(function () {
       toast(T("pomodoro.audition.failed"), false);

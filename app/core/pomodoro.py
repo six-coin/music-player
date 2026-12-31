@@ -58,20 +58,21 @@ from app.core.pomodoro_models import (
     PhaseAudio,
     Pomodoro,
     TimeStats,
-    _bounded_int,
-    _choice,
-    _fill_default_modes,
-    _in_folder,
-    _now,
-    _ratio,
-    _repair_references,
-    _scale,
-    _uid_or_none,
+    bounded_int,
+    choice,
+    fill_default_modes,
+    in_folder,
+    now,
+    ratio,
+    repair_references,
+    scale,
+    uid_or_none,
 )
 from app.errors import ConfigError, DataError
-from app.models import _integer, _text, new_uid
+from app.models import new_uid
 from app.system import atomic
 from app.system.filelock import exclusive
+from app.validation import integer, text
 
 logger = logging.getLogger(__name__)
 
@@ -111,8 +112,68 @@ __all__ = [
     "Pomodoro",
     "PomodoroStore",
     "TimeStats",
-    "default_store",
 ]
+
+
+#: 番茄钟状态的全部字段。``__init__`` / ``load`` / ``_apply_state`` / ``_adopt``
+#: 与 ``to_payload`` 共用这一份清单，新增字段只需要改这里和 ``_blank_state``。
+_STATE_FIELDS = (
+    "duration_modes",
+    "backgrounds",
+    "rings",
+    "environments",
+    "items",
+    "total",
+    "item_stats",
+    "music_volume",
+    "environment_volume",
+    "hud_scale",
+    "prep_seconds",
+    "duck_ms",
+    "duck_ratio",
+    "fade_in_ms",
+    "record_minutes",
+)
+
+
+def _blank_state() -> dict[str, Any]:
+    """一份全新的默认状态；每次调用都返回独立可变对象。"""
+    return {
+        "duration_modes": {},
+        "backgrounds": {},
+        "rings": {},
+        "environments": {},
+        "items": {},
+        "total": TimeStats(),
+        "item_stats": {},
+        "music_volume": VOLUME_DEFAULT["music"],
+        "environment_volume": VOLUME_DEFAULT["environment"],
+        "hud_scale": HUD_SCALE_DEFAULT,
+        "prep_seconds": PREP_DEFAULT,
+        "duck_ms": DUCK_MS_DEFAULT,
+        "duck_ratio": DUCK_RATIO_DEFAULT,
+        "fade_in_ms": FADE_IN_MS_DEFAULT,
+        "record_minutes": RECORD_MINUTES_DEFAULT,
+    }
+
+
+#: 偏好字段的解析器：读盘与 ``set_preferences`` 共用同一套夹取规则。
+_PREFERENCE_PARSERS: dict[str, Callable[[object], Any]] = {
+    "music_volume": lambda value: ratio(value, VOLUME_DEFAULT["music"]),
+    "environment_volume": lambda value: ratio(value, VOLUME_DEFAULT["environment"]),
+    "hud_scale": lambda value: scale(value, HUD_SCALE_DEFAULT),
+    "prep_seconds": lambda value: bounded_int(value, PREP_MIN, PREP_MAX, PREP_DEFAULT),
+    "duck_ms": lambda value: bounded_int(value, DUCK_MS_MIN, DUCK_MS_MAX, DUCK_MS_DEFAULT),
+    "duck_ratio": lambda value: min(
+        DUCK_RATIO_MAX, max(DUCK_RATIO_MIN, ratio(value, DUCK_RATIO_DEFAULT))
+    ),
+    "fade_in_ms": lambda value: bounded_int(
+        value, FADE_IN_MS_MIN, FADE_IN_MS_MAX, FADE_IN_MS_DEFAULT
+    ),
+    "record_minutes": lambda value: bounded_int(
+        value, RECORD_MINUTES_MIN, RECORD_MINUTES_MAX, RECORD_MINUTES_DEFAULT
+    ),
+}
 
 
 class PomodoroStore:
@@ -124,21 +185,7 @@ class PomodoroStore:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self.duration_modes: dict[str, DurationMode] = {}
-        self.backgrounds: dict[str, Background] = {}
-        self.rings: dict[str, AudioAsset] = {}
-        self.environments: dict[str, AudioAsset] = {}
-        self.items: dict[str, Pomodoro] = {}
-        self.total = TimeStats()
-        self.item_stats: dict[str, TimeStats] = {}
-        self.music_volume = VOLUME_DEFAULT["music"]
-        self.environment_volume = VOLUME_DEFAULT["environment"]
-        self.hud_scale = HUD_SCALE_DEFAULT
-        self.prep_seconds = PREP_DEFAULT
-        self.duck_ms = DUCK_MS_DEFAULT
-        self.duck_ratio = DUCK_RATIO_DEFAULT
-        self.fade_in_ms = FADE_IN_MS_DEFAULT
-        self.record_minutes = RECORD_MINUTES_DEFAULT
+        self._apply_state(_blank_state())
         self.warnings: list[str] = []
         self._signature: tuple[int, int] | None = None
 
@@ -154,49 +201,27 @@ class PomodoroStore:
         with exclusive(paths.lock_for(self.path)):
             return self.load()
 
+    def _apply_state(self, state: dict[str, Any]) -> None:
+        for key in _STATE_FIELDS:
+            setattr(self, key, state[key])
+
     def load(self) -> list[str]:
         # 先全部读到局部变量，最后一次性换到 self 上：另一个线程正在遍历旧字典
         # 时不会看到「清空到一半」的状态。
         warnings: list[str] = []
         self.warnings = warnings
-        modes: dict[str, DurationMode] = {}
-        backgrounds: dict[str, Background] = {}
-        rings: dict[str, AudioAsset] = {}
-        environments: dict[str, AudioAsset] = {}
-        items: dict[str, Pomodoro] = {}
-        item_stats: dict[str, TimeStats] = {}
-        total = TimeStats()
-        music_volume = VOLUME_DEFAULT["music"]
-        environment_volume = VOLUME_DEFAULT["environment"]
-        hud_scale = HUD_SCALE_DEFAULT
-        prep_seconds = PREP_DEFAULT
-        duck_ms = DUCK_MS_DEFAULT
-        duck_ratio = DUCK_RATIO_DEFAULT
-        fade_in_ms = FADE_IN_MS_DEFAULT
-        record_minutes = RECORD_MINUTES_DEFAULT
+        state = _blank_state()
+        modes = state["duration_modes"]
+        backgrounds = state["backgrounds"]
+        rings = state["rings"]
+        environments = state["environments"]
+        items = state["items"]
+        item_stats = state["item_stats"]
         changed = False
 
-        def commit() -> list[str]:
-            self.duration_modes = modes
-            self.backgrounds = backgrounds
-            self.rings = rings
-            self.environments = environments
-            self.items = items
-            self.item_stats = item_stats
-            self.total = total
-            self.music_volume = music_volume
-            self.environment_volume = environment_volume
-            self.hud_scale = hud_scale
-            self.prep_seconds = prep_seconds
-            self.duck_ms = duck_ms
-            self.duck_ratio = duck_ratio
-            self.fade_in_ms = fade_in_ms
-            self.record_minutes = record_minutes
-            return list(warnings)
-
         if not self.path.exists():
-            changed = _fill_default_modes(modes)
-            commit()
+            fill_default_modes(modes)
+            self._apply_state(state)
             self.save()
             return list(warnings)
 
@@ -204,14 +229,14 @@ class PomodoroStore:
             raw = atomic.read_json(self.path)
         except ConfigError as error:
             self._backup_broken(error)
-            _fill_default_modes(modes)
-            commit()
+            fill_default_modes(modes)
+            self._apply_state(state)
             self.save()
             return list(warnings)
         if not isinstance(raw, dict):
             self._backup_broken(ConfigError("番茄钟数据顶层必须是对象"))
-            _fill_default_modes(modes)
-            commit()
+            fill_default_modes(modes)
+            self._apply_state(state)
             self.save()
             return list(warnings)
 
@@ -226,12 +251,12 @@ class PomodoroStore:
         for item in self._records(raw, "items", "番茄钟"):
             self._load_record(item, Pomodoro, items, "番茄钟")
 
-        changed = _fill_default_modes(modes) or changed
-        changed = _repair_references(modes, backgrounds, rings, environments, items) or changed
+        changed = fill_default_modes(modes) or changed
+        changed = repair_references(modes, backgrounds, rings, environments, items) or changed
 
         stats = raw.get("stats")
         if isinstance(stats, dict):
-            total = TimeStats.from_dict(stats.get("total"))
+            state["total"] = TimeStats.from_dict(stats.get("total"))
             raw_items = stats.get("items")
             if isinstance(raw_items, dict):
                 for uid, value in raw_items.items():
@@ -239,32 +264,10 @@ class PomodoroStore:
                         item_stats[uid] = TimeStats.from_dict(value)
         preferences = raw.get("preferences")
         if isinstance(preferences, dict):
-            music_volume = _ratio(preferences.get("music_volume"), VOLUME_DEFAULT["music"])
-            environment_volume = _ratio(
-                preferences.get("environment_volume"), VOLUME_DEFAULT["environment"]
-            )
-            hud_scale = _scale(preferences.get("hud_scale"), HUD_SCALE_DEFAULT)
-            prep_seconds = _bounded_int(
-                preferences.get("prep_seconds"), PREP_MIN, PREP_MAX, PREP_DEFAULT
-            )
-            duck_ms = _bounded_int(
-                preferences.get("duck_ms"), DUCK_MS_MIN, DUCK_MS_MAX, DUCK_MS_DEFAULT
-            )
-            duck_ratio = min(
-                DUCK_RATIO_MAX,
-                max(DUCK_RATIO_MIN, _ratio(preferences.get("duck_ratio"), DUCK_RATIO_DEFAULT)),
-            )
-            fade_in_ms = _bounded_int(
-                preferences.get("fade_in_ms"), FADE_IN_MS_MIN, FADE_IN_MS_MAX, FADE_IN_MS_DEFAULT
-            )
-            record_minutes = _bounded_int(
-                preferences.get("record_minutes"),
-                RECORD_MINUTES_MIN,
-                RECORD_MINUTES_MAX,
-                RECORD_MINUTES_DEFAULT,
-            )
+            for key, parser in _PREFERENCE_PARSERS.items():
+                state[key] = parser(preferences.get(key))
 
-        commit()
+        self._apply_state(state)
         if changed:
             # 补出来的默认模式、退回默认模式的引用都要立刻落盘：否则下次启动
             # 会生成新的模式 uid，番茄钟的引用就永远对不上了。
@@ -297,7 +300,7 @@ class PomodoroStore:
         except DataError as error:
             self.warnings.append(f"{label}记录已跳过：{error}")
             return
-        if folder and not _in_folder(record.file, folder):
+        if folder and not in_folder(record.file, folder):
             self.warnings.append(f"{label}记录已跳过：文件必须放在 {folder} 下")
             return
         if record.uid in target:
@@ -308,7 +311,7 @@ class PomodoroStore:
     def _backup_broken(self, error: Exception) -> None:
         backup = Path(f"{self.path}.bad")
         if backup.exists():
-            backup = Path(f"{self.path}.bad-{_now()}")
+            backup = Path(f"{self.path}.bad-{now()}")
         try:
             self.path.replace(backup)
         except OSError:
@@ -333,45 +336,23 @@ class PomodoroStore:
             self.load()
 
     def to_payload(self) -> dict[str, Any]:
+        state = {key: getattr(self, key) for key in _STATE_FIELDS}
         return {
             "version": POMODORO_VERSION,
-            "duration_modes": [item.to_dict() for item in self.duration_modes.values()],
-            "backgrounds": [item.to_dict() for item in self.backgrounds.values()],
-            "rings": [item.to_dict() for item in self.rings.values()],
-            "environments": [item.to_dict() for item in self.environments.values()],
-            "items": [item.to_dict() for item in self.items.values()],
+            "duration_modes": [item.to_dict() for item in state["duration_modes"].values()],
+            "backgrounds": [item.to_dict() for item in state["backgrounds"].values()],
+            "rings": [item.to_dict() for item in state["rings"].values()],
+            "environments": [item.to_dict() for item in state["environments"].values()],
+            "items": [item.to_dict() for item in state["items"].values()],
             "stats": {
-                "total": self.total.to_dict(),
-                "items": {uid: stats.to_dict() for uid, stats in self.item_stats.items()},
+                "total": state["total"].to_dict(),
+                "items": {uid: stats.to_dict() for uid, stats in state["item_stats"].items()},
             },
-            "preferences": {
-                "music_volume": self.music_volume,
-                "environment_volume": self.environment_volume,
-                "hud_scale": self.hud_scale,
-                "prep_seconds": self.prep_seconds,
-                "duck_ms": self.duck_ms,
-                "duck_ratio": self.duck_ratio,
-                "fade_in_ms": self.fade_in_ms,
-                "record_minutes": self.record_minutes,
-            },
+            "preferences": {key: state[key] for key in _PREFERENCE_PARSERS},
         }
 
     def _adopt(self, other: PomodoroStore) -> None:
-        self.duration_modes = other.duration_modes
-        self.backgrounds = other.backgrounds
-        self.rings = other.rings
-        self.environments = other.environments
-        self.items = other.items
-        self.total = other.total
-        self.item_stats = other.item_stats
-        self.music_volume = other.music_volume
-        self.environment_volume = other.environment_volume
-        self.hud_scale = other.hud_scale
-        self.prep_seconds = other.prep_seconds
-        self.duck_ms = other.duck_ms
-        self.duck_ratio = other.duck_ratio
-        self.fade_in_ms = other.fade_in_ms
-        self.record_minutes = other.record_minutes
+        self._apply_state({key: getattr(other, key) for key in _STATE_FIELDS})
         self.warnings = other.warnings
         self._signature = other._signature
 
@@ -436,12 +417,12 @@ class PomodoroStore:
         return self._transact(lambda store: store._create_mode(name, segments))
 
     def _create_mode(self, name: str, segments: list[int]) -> DurationMode:
-        now = _now()
+        created = now()
         mode = DurationMode(uid=new_uid(), name=name, segments=list(segments))
         mode.normalize()
         mode.validate()
-        mode.created_at = now
-        mode.updated_at = now
+        mode.created_at = created
+        mode.updated_at = created
         self.duration_modes[mode.uid] = mode
         return mode
 
@@ -453,17 +434,17 @@ class PomodoroStore:
         if mode is None:
             raise DataError("时长模式不存在")
         if "name" in patch:
-            mode.name = _text(patch.get("name"), "时长模式名称")
+            mode.name = text(patch.get("name"), "时长模式名称")
         if "description" in patch:
-            mode.description = _text(patch.get("description"), "时长模式描述")
+            mode.description = text(patch.get("description"), "时长模式描述")
         if "segments" in patch:
             raw = patch.get("segments")
             if not isinstance(raw, list):
                 raise DataError("时长模式的 segments 必须是列表")
-            mode.segments = [_integer(value, "单段时长") for value in raw]
+            mode.segments = [integer(value, "单段时长") for value in raw]
         mode.normalize()
         mode.validate()
-        mode.updated_at = _now()
+        mode.updated_at = now()
         return mode
 
     def delete_mode(self, uid: str) -> bool:
@@ -479,7 +460,7 @@ class PomodoroStore:
         for item in self.items.values():
             if item.duration_mode == uid:
                 item.duration_mode = fallback
-                item.updated_at = _now()
+                item.updated_at = now()
         del self.duration_modes[uid]
         return True
 
@@ -495,15 +476,15 @@ class PomodoroStore:
         mode = next(iter(self.duration_modes.values()), None)
         if mode is None:
             raise DataError("还没有可用的时长模式")
-        now = _now()
+        created = now()
         item = Pomodoro(
             uid=new_uid(),
             name=name,
             duration_mode=mode.uid,
             focus=PhaseAudio(order="shuffle"),
             rest=PhaseAudio(order="shuffle"),
-            created_at=now,
-            updated_at=now,
+            created_at=created,
+            updated_at=created,
         )
         item.normalize()
         item.validate()
@@ -518,21 +499,21 @@ class PomodoroStore:
         if item is None:
             raise DataError("番茄钟不存在")
         if "name" in patch:
-            item.name = _text(patch.get("name"), "番茄钟名称")
+            item.name = text(patch.get("name"), "番茄钟名称")
         if "description" in patch:
-            item.description = _text(patch.get("description"), "番茄钟描述")
+            item.description = text(patch.get("description"), "番茄钟描述")
         if "duration_mode" in patch:
-            mode = _text(patch.get("duration_mode"), "时长模式")
+            mode = text(patch.get("duration_mode"), "时长模式")
             if mode not in self.duration_modes:
                 raise DataError("时长模式不存在")
             item.duration_mode = mode
         if "background" in patch:
-            value = _uid_or_none(patch.get("background"), "背景标识")
+            value = uid_or_none(patch.get("background"), "背景标识")
             if value is not None and value not in self.backgrounds:
                 raise DataError("背景不存在")
             item.background = value
         if "background_mode" in patch:
-            item.background_mode = _choice(
+            item.background_mode = choice(
                 patch.get("background_mode"), BACKGROUND_MODES, "背景铺放方式", "cover"
             )
         if "focus" in patch:
@@ -540,20 +521,20 @@ class PomodoroStore:
         if "rest" in patch:
             item.rest = self._phase_patch(item.rest, patch.get("rest"))
         if "ring" in patch:
-            value = _uid_or_none(patch.get("ring"), "提示音标识")
+            value = uid_or_none(patch.get("ring"), "提示音标识")
             if value is not None and value not in self.rings:
                 raise DataError("提示音不存在")
             item.ring = value
         if "environment" in patch:
-            value = _uid_or_none(patch.get("environment"), "环境音标识")
+            value = uid_or_none(patch.get("environment"), "环境音标识")
             if value is not None and value not in self.environments:
                 raise DataError("环境音不存在")
             item.environment = value
         if "font" in patch:
-            item.font = _choice(patch.get("font"), FONTS, "字体", "system")
+            item.font = choice(patch.get("font"), FONTS, "字体", "system")
         item.normalize()
         item.validate()
-        item.updated_at = _now()
+        item.updated_at = now()
         return item
 
     def _phase_patch(self, current: PhaseAudio, raw: object) -> PhaseAudio:
@@ -562,9 +543,9 @@ class PomodoroStore:
         playlist = current.playlist
         order = current.order
         if "playlist" in raw:
-            playlist = _uid_or_none(raw.get("playlist"), "歌单标识")
+            playlist = uid_or_none(raw.get("playlist"), "歌单标识")
         if "order" in raw:
-            order = _choice(raw.get("order"), PLAY_ORDERS, "播放顺序", "shuffle")
+            order = choice(raw.get("order"), PLAY_ORDERS, "播放顺序", "shuffle")
         return PhaseAudio(playlist=playlist, order=order)
 
     def delete_item(self, uid: str) -> bool:
@@ -592,7 +573,7 @@ class PomodoroStore:
                     phase.playlist = None
                     touched = True
             if touched:
-                item.updated_at = _now()
+                item.updated_at = now()
                 changed += 1
         return changed
 
@@ -667,7 +648,7 @@ class PomodoroStore:
     ) -> AudioAsset:
         record.normalize()
         record.validate()
-        if not _in_folder(record.file, folder):
+        if not in_folder(record.file, folder):
             raise DataError(f"音频文件必须放在 {folder} 下")
         target[record.uid] = record
         return record
@@ -677,12 +658,12 @@ class PomodoroStore:
         if record is None:
             raise DataError("资源不存在")
         if "name" in patch:
-            record.name = _text(patch.get("name"), "名称")
+            record.name = text(patch.get("name"), "名称")
             if not record.name:
                 raise DataError("名称不能为空")
         if "description" in patch:
-            record.description = _text(patch.get("description"), "描述")
-        record.updated_at = _now()
+            record.description = text(patch.get("description"), "描述")
+        record.updated_at = now()
         return record
 
     def _delete_asset(self, kind: str, uid: str) -> Any:
@@ -697,13 +678,13 @@ class PomodoroStore:
         for item in self.items.values():
             if kind == "background" and item.background == uid:
                 item.background = None
-                item.updated_at = _now()
+                item.updated_at = now()
             elif kind == "ring" and item.ring == uid:
                 item.ring = None
-                item.updated_at = _now()
+                item.updated_at = now()
             elif kind == "environment" and item.environment == uid:
                 item.environment = None
-                item.updated_at = _now()
+                item.updated_at = now()
         return record
 
     def _reorder(self, target: dict, order: list[str]) -> None:
@@ -726,7 +707,7 @@ class PomodoroStore:
         if uid not in self.items:
             return
         stats = self.item_stats.setdefault(uid, TimeStats())
-        stats.last_used_at = _now()
+        stats.last_used_at = now()
 
     def add_time(
         self,
@@ -753,7 +734,7 @@ class PomodoroStore:
         stats.rest_ms += rest
         if completed:
             stats.sessions += 1
-        stats.last_used_at = max(stats.last_used_at, _now())
+        stats.last_used_at = max(stats.last_used_at, now())
 
     def set_volumes(self, music: float, environment: float) -> None:
         self.set_preferences({"music_volume": music, "environment_volume": environment})
@@ -766,39 +747,8 @@ class PomodoroStore:
         self._transact(lambda store: store._set_preferences(patch))
 
     def _set_preferences(self, patch: dict[str, Any]) -> None:
-        if "music_volume" in patch:
-            self.music_volume = _ratio(patch.get("music_volume"), VOLUME_DEFAULT["music"])
-        if "environment_volume" in patch:
-            self.environment_volume = _ratio(
-                patch.get("environment_volume"), VOLUME_DEFAULT["environment"]
-            )
-        if "hud_scale" in patch:
-            self.hud_scale = _scale(patch.get("hud_scale"), HUD_SCALE_DEFAULT)
-        if "prep_seconds" in patch:
-            self.prep_seconds = _bounded_int(
-                patch.get("prep_seconds"), PREP_MIN, PREP_MAX, PREP_DEFAULT
-            )
-        if "duck_ms" in patch:
-            self.duck_ms = _bounded_int(
-                patch.get("duck_ms"), DUCK_MS_MIN, DUCK_MS_MAX, DUCK_MS_DEFAULT
-            )
-        if "duck_ratio" in patch:
-            self.duck_ratio = min(
-                DUCK_RATIO_MAX,
-                max(DUCK_RATIO_MIN, _ratio(patch.get("duck_ratio"), DUCK_RATIO_DEFAULT)),
-            )
-        if "fade_in_ms" in patch:
-            self.fade_in_ms = _bounded_int(
-                patch.get("fade_in_ms"), FADE_IN_MS_MIN, FADE_IN_MS_MAX, FADE_IN_MS_DEFAULT
-            )
-        if "record_minutes" in patch:
-            self.record_minutes = _bounded_int(
-                patch.get("record_minutes"),
-                RECORD_MINUTES_MIN,
-                RECORD_MINUTES_MAX,
-                RECORD_MINUTES_DEFAULT,
-            )
+        for key, parser in _PREFERENCE_PARSERS.items():
+            if key in patch:
+                setattr(self, key, parser(patch.get(key)))
 
 
-def default_store() -> PomodoroStore:
-    return PomodoroStore(paths.POMODORO_PATH)

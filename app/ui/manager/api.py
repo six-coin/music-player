@@ -17,9 +17,9 @@ from typing import Any
 
 import webview
 
-from app import i18n, keymap, paths
+from app import i18n, keymap, logging_setup, paths
 from app import version as version_module
-from app.core import integrity, source
+from app.core import integrity, pomodoro_models, source
 from app.core.adaptation import (
     Params,
     base_percent,
@@ -36,8 +36,15 @@ from app.core.stats import StatsStore
 from app.core.totals import TotalStore
 from app.errors import ActionError, PlaylistCycleError
 from app.models import (
+    ADAPTATION_DEFAULTS,
+    BASE_MAX,
+    BASE_MIN,
     FILTER_MODES,
     FILTER_TARGETS,
+    SKIP_PERCENT_MAX,
+    SKIP_PERCENT_MIN,
+    WINDOW_MAX,
+    WINDOW_MIN,
     Author,
     Filter,
     Music,
@@ -45,7 +52,7 @@ from app.models import (
     TagGroup,
     new_uid,
 )
-from app.settings import THEMES, SettingsStore
+from app.settings import DEFAULTS, THEMES, SettingsStore
 from app.system import ffmpeg, launcher
 from app.system import theme as theme_tool
 from app.system.media_server import MediaServer
@@ -80,6 +87,43 @@ def _params_dict(params: Params) -> dict[str, Any]:
 def _join_names(items: list[str]) -> str:
     """列举分隔符跟着界面语言走：中文用顿号，英文用逗号。"""
     return i18n.t("list.separator").join(items)
+
+
+def _limits_payload() -> dict[str, Any]:
+    """数值边界与出厂默认值：前端展示的范围统一从这里取，不再各抄一份。"""
+    return {
+        "adaptation": {
+            "window": [WINDOW_MIN, WINDOW_MAX],
+            "min_plays": [0, WINDOW_MAX],
+            "base": [round(BASE_MIN * 100), round(BASE_MAX * 100)],
+            "skip_percent": [SKIP_PERCENT_MIN, SKIP_PERCENT_MAX],
+        },
+        "log_retention_days": [
+            logging_setup.MIN_RETENTION_DAYS,
+            logging_setup.MAX_RETENTION_DAYS,
+        ],
+        "pomodoro": {
+            "segment_minutes": [
+                pomodoro_models.SEGMENT_MIN_MINUTES,
+                pomodoro_models.SEGMENT_MAX_MINUTES,
+            ],
+            "mode_segments": [
+                pomodoro_models.MODE_MIN_SEGMENTS,
+                pomodoro_models.MODE_MAX_SEGMENTS,
+            ],
+            "hud_scale_percent": [
+                round(pomodoro_models.HUD_SCALE_MIN * 100),
+                round(pomodoro_models.HUD_SCALE_MAX * 100),
+            ],
+            "default_segments": list(pomodoro_models.DEFAULT_MODE_SEGMENTS),
+        },
+        "defaults": {
+            "base_percent": round(ADAPTATION_DEFAULTS["base"] * 100),
+            "log_retention_days": logging_setup.DEFAULT_RETENTION_DAYS,
+            "audition_volume": DEFAULTS["audition"]["volume"],
+            "player_volume": DEFAULTS["player"]["volume"],
+        },
+    }
 
 
 def _unique_path(target: Path) -> Path:
@@ -226,11 +270,6 @@ class ManagerApi(PomodoroApiMixin):
                 self.section = "pomodoro"
             return self._snapshot()
 
-    def clear_selection(self) -> dict[str, Any]:
-        with self._lock:
-            self.selection = None
-            return self._snapshot()
-
     # ---------- 快照 ----------
 
     def _snapshot(self) -> dict[str, Any]:
@@ -268,6 +307,7 @@ class ManagerApi(PomodoroApiMixin):
                 "defaults": {group: dict(keymap.DEFAULTS[group]) for group in keymap.GROUPS},
             },
             "status": self.status,
+            "limits": _limits_payload(),
             "counts": self._counts(),
             "overview": self._overview(missing, tag_issues, orphans, broken),
             "pomodoro": self._pomodoro_payload(),
@@ -1237,28 +1277,44 @@ class ManagerApi(PomodoroApiMixin):
     def _start_dir(self) -> str:
         return str(paths.resolve_user_path(str(self.settings.get("import", "dir", default=""))))
 
-    def _ask_paths(self, *, multiple: bool) -> list[str]:
-        """文件选择对话框；失败只记日志，返回空列表。
+    def _dialog_paths(
+        self,
+        kind,
+        *,
+        directory: Path | str,
+        multiple: bool = False,
+        file_types: tuple[str, ...] | None = None,
+    ) -> list[str]:
+        """文件 / 目录选择对话框；失败只记日志，返回空列表。
 
         老版本 pywebview 有时返回 ``str``，有时返回 ``list``，统一成列表。
         """
         if self._window is None:
             return []
+        options: dict[str, Any] = {"directory": str(directory)}
+        if kind == webview.OPEN_DIALOG:
+            options["allow_multiple"] = multiple
+            if file_types is not None:
+                options["file_types"] = file_types
         try:
-            result = self._window.create_file_dialog(
-                webview.OPEN_DIALOG,
-                directory=self._start_dir(),
-                allow_multiple=multiple,
-                file_types=AUDIO_FILTER,
-            )
+            result = self._window.create_file_dialog(kind, **options)
         except Exception as error:
-            logger.error("打开文件对话框失败：%s", error)
+            logger.error("打开文件选择对话框失败：%s", error)
             return []
         if not result:
             return []
         if isinstance(result, str):
             return [result]
         return [str(item) for item in result]
+
+    def _ask_paths(self, *, multiple: bool) -> list[str]:
+        """音频文件选择对话框（换源 / 导入共用）。"""
+        return self._dialog_paths(
+            webview.OPEN_DIALOG,
+            directory=self._start_dir(),
+            multiple=multiple,
+            file_types=AUDIO_FILTER,
+        )
 
     def browse_import(self) -> dict[str, Any]:
         return {"paths": self._ask_paths(multiple=True)}
@@ -1590,18 +1646,10 @@ class ManagerApi(PomodoroApiMixin):
         return {"ok": True, "exported": exported, "folder": str(folder), "errors": errors}
 
     def _ask_export_dir(self) -> Path | None:
-        if self._window is None:
+        picked = self._dialog_paths(webview.FOLDER_DIALOG, directory=_export_start_dir())
+        if not picked:
             return None
-        try:
-            result = self._window.create_file_dialog(
-                webview.FOLDER_DIALOG, directory=str(_export_start_dir())
-            )
-        except Exception as error:
-            logger.error("打开导出目录对话框失败：%s", error)
-            return None
-        if not result:
-            return None
-        folder = Path(result if isinstance(result, str) else result[0])
+        folder = Path(picked[0])
         return folder if folder.is_dir() else None
 
     # ---------- 启动其他程序 ----------
@@ -1879,20 +1927,8 @@ class ManagerApi(PomodoroApiMixin):
             logger.debug("关闭窗口失败：%s", error)
 
     def browse_folder(self) -> dict[str, Any]:
-        if self._window is None:
-            return {"path": ""}
-        try:
-            result = self._window.create_file_dialog(
-                webview.FOLDER_DIALOG, directory=str(paths.PROGRAM_DIR)
-            )
-        except Exception as error:
-            logger.error("打开目录对话框失败：%s", error)
-            return {"path": ""}
-        if not result:
-            return {"path": ""}
-        if isinstance(result, str):
-            return {"path": result}
-        return {"path": str(result[0]) if result else ""}
+        picked = self._dialog_paths(webview.FOLDER_DIALOG, directory=paths.PROGRAM_DIR)
+        return {"path": picked[0] if picked else ""}
 
     def clear_all_stats(self) -> dict[str, Any]:
         with self._lock:

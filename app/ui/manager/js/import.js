@@ -107,23 +107,8 @@ function openImportModal(taskId) {
 }
 
 function runImportTask(taskId, tagUids) {
-  let misses = 0;
-
-  async function poll() {
-    const task = await call("poll_task", taskId);
-    if (!task) {
-      misses += 1;
-      if (misses < 3) {
-        window.setTimeout(poll, 500);
-        return;
-      }
-      qs("#import-line").textContent = T("import.failed");
-      modalDismissible = true;
-      qs("#modal-close").hidden = false;
-      return;
-    }
-
-    if (task.state === "running") {
+  watchTask(taskId, {
+    onRunning: function (task) {
       const percent = task.total ? Math.round((task.done / task.total) * 100) : 0;
       qs("#import-line").textContent = T("import.running", {
         done: task.done,
@@ -131,14 +116,16 @@ function runImportTask(taskId, tagUids) {
         current: task.current,
       });
       qs("#import-bar").style.width = percent + "%";
-      window.setTimeout(poll, 300);
-      return;
-    }
-
-    await finishImport(task, tagUids);
-  }
-
-  poll();
+    },
+    onDone: function (task) {
+      finishImport(task, tagUids);
+    },
+    onUnavailable: function () {
+      qs("#import-line").textContent = T("import.failed");
+      modalDismissible = true;
+      qs("#modal-close").hidden = false;
+    },
+  });
 }
 
 async function finishImport(task, tagUids) {

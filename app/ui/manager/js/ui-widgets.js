@@ -1,52 +1,27 @@
 /* 通用控件：自绘下拉框、右键菜单、弹窗。 */
 /* ---------- 自绘下拉框 ---------- */
 
+const MANAGER_SELECT = {
+  root: "select",
+  option: "select-option",
+  activeClass: "active",
+  value: "select-value",
+  menu: "select-menu",
+  arrow: "select-arrow",
+};
+
 function selectMarkup(attrs, options, value, size, extraClass) {
-  const current = options.find(function (item) {
-    return item.value === value;
-  });
-  const menu = options
-    .map(function (option) {
-      return (
-        '<button class="select-option' + (option.value === value ? " active" : "") +
-        '" type="button" role="option" data-value="' + esc(option.value) + '">' +
-        esc(option.label) + "</button>"
-      );
-    })
-    .join("");
   const classes =
     "select " + (size === undefined ? "small" : size) + (extraClass ? " " + extraClass : "");
-  return (
-    '<div class="' + classes + '" ' + attrs +
-    ' role="combobox" tabindex="0" aria-expanded="false" aria-haspopup="listbox" data-value="' +
-    esc(value) + '"><span class="select-value">' + esc(current ? current.label : "") +
-    '</span><svg class="select-arrow" viewBox="0 0 12 12" aria-hidden="true">' +
-    '<path d="M2.5 4.5L6 8l3.5-3.5"/></svg>' +
-    '<div class="select-menu" role="listbox">' + menu + "</div></div>"
-  );
+  return renderSelectMarkup(attrs, options, value, MANAGER_SELECT, classes);
 }
 
 function setSelectValue(select, value, notify) {
-  select.dataset.value = value;
-  const option = select.querySelector('.select-option[data-value="' + value + '"]');
-  const label = select.querySelector(".select-value");
-  if (label) label.textContent = option ? option.textContent : value;
-  select.querySelectorAll(".select-option").forEach(function (node) {
-    node.classList.toggle("active", node.dataset.value === value);
-  });
-  if (notify) {
-    select.dispatchEvent(
-      new CustomEvent("selectchange", { bubbles: true, detail: { value: value } })
-    );
-  }
+  applySelectValue(select, value, notify, MANAGER_SELECT);
 }
 
 function closeSelects(except) {
-  qsa(".select.open").forEach(function (select) {
-    if (select === except) return;
-    select.classList.remove("open");
-    select.setAttribute("aria-expanded", "false");
-  });
+  closeOpenSelects(except, MANAGER_SELECT);
 }
 
 /* 菜单按视口定位：首次运行那种矮弹窗里，绝对定位的菜单会被卡片裁掉。
@@ -72,22 +47,11 @@ function placeSelectMenu(select) {
 }
 
 function toggleSelect(select) {
-  const open = select.classList.contains("open");
-  closeSelects(select);
-  select.classList.toggle("open", !open);
-  select.setAttribute("aria-expanded", String(!open));
-  if (!open) placeSelectMenu(select);
+  toggleSelectOpen(select, MANAGER_SELECT, placeSelectMenu);
 }
 
 function stepSelect(select, delta) {
-  const options = qsa(".select-option", select);
-  if (!options.length) return;
-  let index = options.findIndex(function (node) {
-    return node.dataset.value === select.dataset.value;
-  });
-  if (index === -1) index = 0;
-  index = Math.min(options.length - 1, Math.max(0, index + delta));
-  setSelectValue(select, options[index].dataset.value, true);
+  stepSelectOption(select, delta, MANAGER_SELECT);
 }
 
 function initSelects() {
@@ -188,100 +152,6 @@ function refreshSortSelect() {
   }) || options[0];
   select.dataset.value = current.value;
   select.querySelector(".select-value").textContent = current.label;
-}
-/* ---------- 拖拽排序 ---------- */
-
-/* 列表拖拽排序：命中 options.row 的行可以互相拖动，松手时把新顺序交给
-   options.commit。传了 options.handle 时只有按住手柄才能拖——行里有输入框
-   时，整行可拖会把「选中文字」变成「拖走这一行」。 */
-function bindDragSort(list, options) {
-  if (!list) return;
-  const selector = options.row;
-  const keyOf = options.key;
-  const commit = options.commit;
-  const handle = options.handle || "";
-  const allow = options.allow || null;
-  let dragging = null;
-  let draggingRow = null;
-
-  const clear = function () {
-    draggingRow = null;
-    qsa(selector, list).forEach(function (node) {
-      node.classList.remove("is-dragging", "drop-before", "drop-after");
-      if (handle) node.draggable = false;
-    });
-  };
-
-  if (handle) {
-    list.addEventListener("mousedown", function (event) {
-      const grip = event.target.closest(handle);
-      const row = grip ? grip.closest(selector) : null;
-      if (row) row.draggable = true;
-    });
-    list.addEventListener("mouseup", clear);
-  }
-
-  list.addEventListener("dragstart", function (event) {
-    const row = event.target.closest(selector);
-    // 不是本列表的行就直接走开：同一个容器上可能绑着两套排序（歌单详情里
-    // 曲目和条件行各一套），在这里 preventDefault 会把对方的拖动一起取消。
-    if (!row) return;
-    // 列表被搜索过滤过时不允许拖：这时 DOM 里只有一部分行，按它排会把
-    // 没显示出来的那些甩到末尾去。
-    if (allow && !allow()) {
-      event.preventDefault();
-      return;
-    }
-    dragging = keyOf(row);
-    draggingRow = row;
-    row.classList.add("is-dragging");
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", dragging);
-    }
-  });
-
-  list.addEventListener("dragover", function (event) {
-    const row = event.target.closest(selector);
-    if (!row || dragging === null) return;
-    event.preventDefault();
-    qsa(selector, list).forEach(function (node) {
-      node.classList.remove("drop-before", "drop-after");
-    });
-    const rect = row.getBoundingClientRect();
-    row.classList.add(event.clientY > rect.top + rect.height / 2 ? "drop-after" : "drop-before");
-  });
-
-  list.addEventListener("drop", function (event) {
-    const row = event.target.closest(selector);
-    if (!row || dragging === null) return;
-    event.preventDefault();
-    const after = row.classList.contains("drop-after");
-    const moved = dragging;
-    const source = draggingRow;
-    dragging = null;
-    const nodes = qsa(selector, list);
-    const from = nodes.indexOf(source);
-    const target = nodes.indexOf(row);
-    // 落在自己身上（包括「拖到自己的上一条」这种手抖）什么都不做：
-    // 先把源摘掉再按目标找位置，会把「自己」算成找不到、甩到末尾去。
-    if (from === -1 || target === -1 || from === target) {
-      draggingRow = null;
-      return;
-    }
-    let index = target + (after ? 1 : 0);
-    if (from < index) index -= 1;
-    draggingRow = null;
-    if (index === from) return;
-    const keys = nodes.map(function (node) {
-      return keyOf(node);
-    });
-    keys.splice(from, 1);
-    keys.splice(index, 0, moved);
-    commit(keys);
-  });
-
-  list.addEventListener("dragend", clear);
 }
 /* ---------- 菜单 ---------- */
 

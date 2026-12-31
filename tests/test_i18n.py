@@ -64,9 +64,8 @@ def test_every_javascript_key_exists():
     """
     table = _locale()
     keys: set[str] = set()
-    for page in UI_PAGES:
-        for path in (paths.PACKAGE_DIR / "ui" / page / "js").glob("*.js"):
-            keys.update(re.findall(r'T\("([a-z][\w.]*)"', path.read_text(encoding="utf-8")))
+    for path in (paths.PACKAGE_DIR / "ui").rglob("*.js"):
+        keys.update(re.findall(r'T\("([a-z][\w.]*)"', path.read_text(encoding="utf-8")))
     prefixes = tuple(key for key in keys if key.endswith((".", "_")))
     missing = sorted(key for key in keys - set(prefixes) if key not in table)
     assert not missing

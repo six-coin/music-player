@@ -295,6 +295,35 @@ def remux_video(source: Path, target: Path) -> None:
         raise _failure(result)
 
 
+def trim_bounds(total_ms: int, start_ms: int, end_ms: int) -> tuple[int, int, int]:
+    """把用户填的起止毫秒夹进片长，返回 ``(start, end, duration)``。"""
+    total = max(0, total_ms)
+    start = max(0, min(start_ms, max(0, total - 100)))
+    end = total if end_ms <= start else min(end_ms, total)
+    return start, end, max(100, end - start)
+
+
+def _trim_setup(source: Path, start_ms: int, end_ms: int) -> tuple[list[str], int]:
+    """裁剪类命令的公共前缀（输入参数）与裁剪后的时长（毫秒）。"""
+    total = probe_media(source)["duration_ms"]
+    start, end, duration = trim_bounds(total, start_ms, end_ms)
+    arguments = [_binary(), "-hide_banner", "-loglevel", "error", "-y"]
+    if start > 0:
+        arguments += ["-ss", _seconds(start)]
+    if end < total:
+        arguments += ["-to", _seconds(end)]
+    arguments += ["-i", str(source)]
+    return arguments, duration
+
+
+def _crossfade_timing(duration_ms: int, fade_ms: int) -> tuple[float, float, float]:
+    """循环交叉淡化的 ``(half, fade, offset)``（秒）。"""
+    half = duration_ms / 2000
+    fade = min(max(0.1, fade_ms / 1000), max(0.1, half - 0.05))
+    offset = max(0.0, half - fade)
+    return half, fade, offset
+
+
 def transcode_video(
     source: Path,
     target: Path,
@@ -309,23 +338,10 @@ def transcode_video(
     ``end_ms`` 为 0 表示到片尾。交叉淡化会让成片比裁剪后的片段短 ``fade`` 秒：
     这是 xfade 的固有结果，换来的是无缝循环。
     """
-    info = probe_media(source)
-    total = info["duration_ms"]
-    start = max(0, min(start_ms, max(0, total - 100)))
-    end = total if end_ms <= start else min(end_ms, total)
-    duration = max(100, end - start)
-
-    arguments = [_binary(), "-hide_banner", "-loglevel", "error", "-y"]
-    if start > 0:
-        arguments += ["-ss", _seconds(start)]
-    if end < total:
-        arguments += ["-to", _seconds(end)]
-    arguments += ["-i", str(source)]
+    arguments, duration = _trim_setup(source, start_ms, end_ms)
 
     if crossfade and duration >= 400:
-        half = duration / 2000  # 秒
-        fade = min(max(0.1, fade_ms / 1000), max(0.1, half - 0.05))
-        offset = max(0.0, half - fade)
+        half, fade, offset = _crossfade_timing(duration, fade_ms)
         arguments += [
             "-filter_complex",
             (
@@ -366,22 +382,10 @@ def transcode_audio(
     fade_ms: int = 3000,
 ) -> None:
     """裁剪环境音，可选「B+A + acrossfade」的循环处理。"""
-    info = probe_media(source)
-    total = info["duration_ms"]
-    start = max(0, min(start_ms, max(0, total - 100)))
-    end = total if end_ms <= start else min(end_ms, total)
-    duration = max(100, end - start)
-
-    arguments = [_binary(), "-hide_banner", "-loglevel", "error", "-y"]
-    if start > 0:
-        arguments += ["-ss", _seconds(start)]
-    if end < total:
-        arguments += ["-to", _seconds(end)]
-    arguments += ["-i", str(source)]
+    arguments, duration = _trim_setup(source, start_ms, end_ms)
 
     if crossfade and duration >= 400:
-        half = duration / 2000
-        fade = min(max(0.1, fade_ms / 1000), max(0.1, half - 0.05))
+        half, fade, _offset = _crossfade_timing(duration, fade_ms)
         arguments += [
             "-filter_complex",
             (

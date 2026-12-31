@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from app.errors import DataError
-from app.models import _integer, _text, is_md5, new_uid
+from app.models import is_md5, new_uid
+from app.validation import integer, text
 
 POMODORO_VERSION = 1
 
@@ -22,6 +23,8 @@ MODE_MIN_SEGMENTS = 1
 MODE_MAX_SEGMENTS = 99
 SEGMENT_MIN_MINUTES = 1
 SEGMENT_MAX_MINUTES = 180
+#: 新建时长模式的默认分段：25/5 交替，以专注段收尾。
+DEFAULT_MODE_SEGMENTS = (25, 5, 25, 5, 25, 5, 25)
 
 #: 背景的铺放方式。前三个是「按某个方向铺满」，后两个是 object-fit 的语义。
 BACKGROUND_MODES = ("stretch", "fit_width", "fit_height", "contain", "cover")
@@ -64,11 +67,11 @@ RECORD_MINUTES_MIN = 0
 RECORD_MINUTES_MAX = 180
 
 
-def _now() -> int:
+def now() -> int:
     return int(time.time())
 
 
-def _ratio(value: object, fallback: float) -> float:
+def ratio(value: object, fallback: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return fallback
     number = float(value)
@@ -77,7 +80,7 @@ def _ratio(value: object, fallback: float) -> float:
     return min(1.0, max(0.0, number))
 
 
-def _scale(value: object, fallback: float) -> float:
+def scale(value: object, fallback: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return fallback
     number = float(value)
@@ -86,7 +89,7 @@ def _scale(value: object, fallback: float) -> float:
     return min(HUD_SCALE_MAX, max(HUD_SCALE_MIN, number))
 
 
-def _bounded_int(value: object, low: int, high: int, fallback: int) -> int:
+def bounded_int(value: object, low: int, high: int, fallback: int) -> int:
     """整数偏好：非数字回退默认值，越界夹取。"""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return fallback
@@ -96,7 +99,7 @@ def _bounded_int(value: object, low: int, high: int, fallback: int) -> int:
     return min(high, max(low, int(number)))
 
 
-def _uid_or_none(value: object, label: str) -> str | None:
+def uid_or_none(value: object, label: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
@@ -109,16 +112,16 @@ def _uid_or_none(value: object, label: str) -> str | None:
     return text
 
 
-def _choice(value: object, allowed: tuple[str, ...], label: str, fallback: str) -> str:
-    text = _text(value, label)
-    if not text:
+def choice(value: object, allowed: tuple[str, ...], label: str, fallback: str) -> str:
+    raw = text(value, label)
+    if not raw:
         return fallback
-    if text not in allowed:
-        raise DataError(f"{label}不合法：{text}")
-    return text
+    if raw not in allowed:
+        raise DataError(f"{label}不合法：{raw}")
+    return raw
 
 
-def _in_folder(relative: str, folder: str) -> bool:
+def in_folder(relative: str, folder: str) -> bool:
     """登记的相对路径必须正好落在指定文件夹里，不能绝对、不能带 ``..``。"""
     path = Path(relative)
     if path.is_absolute() or ".." in path.parts:
@@ -187,14 +190,14 @@ class DurationMode:
             raise DataError("时长模式的 segments 必须是列表")
         segments: list[int] = []
         for value in raw_segments:
-            segments.append(_integer(value, "单段时长"))
+            segments.append(integer(value, "单段时长"))
         return cls(
-            uid=_text(raw.get("uid"), "时长模式标识"),
-            name=_text(raw.get("name"), "时长模式名称"),
-            description=_text(raw.get("description"), "时长模式描述"),
+            uid=text(raw.get("uid"), "时长模式标识"),
+            name=text(raw.get("name"), "时长模式名称"),
+            description=text(raw.get("description"), "时长模式描述"),
             segments=segments,
-            created_at=_integer(raw.get("created_at"), "创建时间"),
-            updated_at=_integer(raw.get("updated_at"), "修改时间"),
+            created_at=integer(raw.get("created_at"), "创建时间"),
+            updated_at=integer(raw.get("updated_at"), "修改时间"),
         )
 
 
@@ -229,7 +232,7 @@ class Background:
             raise DataError("背景名称不能为空")
         if self.kind not in BACKGROUND_KINDS:
             raise DataError(f"背景类型不合法：{self.kind}")
-        if not _in_folder(self.file, "pomodoro/background"):
+        if not in_folder(self.file, "pomodoro/background"):
             raise DataError("背景文件必须放在 pomodoro/background 下")
         suffix = Path(self.file).suffix.lower()
         expected = ".png" if self.kind == "image" else ".mp4"
@@ -254,17 +257,17 @@ class Background:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Background:
         return cls(
-            uid=_text(raw.get("uid"), "背景标识"),
-            name=_text(raw.get("name"), "背景名称"),
-            file=_text(raw.get("file"), "背景文件"),
-            description=_text(raw.get("description"), "背景描述"),
-            kind=_text(raw.get("kind"), "背景类型") or "image",
-            duration_ms=_integer(raw.get("duration_ms"), "背景时长"),
-            width=_integer(raw.get("width"), "背景宽度"),
-            height=_integer(raw.get("height"), "背景高度"),
-            size=_integer(raw.get("size"), "背景大小"),
-            created_at=_integer(raw.get("created_at"), "创建时间"),
-            updated_at=_integer(raw.get("updated_at"), "修改时间"),
+            uid=text(raw.get("uid"), "背景标识"),
+            name=text(raw.get("name"), "背景名称"),
+            file=text(raw.get("file"), "背景文件"),
+            description=text(raw.get("description"), "背景描述"),
+            kind=text(raw.get("kind"), "背景类型") or "image",
+            duration_ms=integer(raw.get("duration_ms"), "背景时长"),
+            width=integer(raw.get("width"), "背景宽度"),
+            height=integer(raw.get("height"), "背景高度"),
+            size=integer(raw.get("size"), "背景大小"),
+            created_at=integer(raw.get("created_at"), "创建时间"),
+            updated_at=integer(raw.get("updated_at"), "修改时间"),
         )
 
 
@@ -319,15 +322,15 @@ class AudioAsset:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> AudioAsset:
         return cls(
-            uid=_text(raw.get("uid"), "音频标识"),
-            name=_text(raw.get("name"), "音频名称"),
-            file=_text(raw.get("file"), "音频文件"),
-            description=_text(raw.get("description"), "音频描述"),
-            ext=_text(raw.get("ext"), "音频格式") or "mp3",
-            duration_ms=_integer(raw.get("duration_ms"), "音频时长"),
-            size=_integer(raw.get("size"), "音频大小"),
-            created_at=_integer(raw.get("created_at"), "创建时间"),
-            updated_at=_integer(raw.get("updated_at"), "修改时间"),
+            uid=text(raw.get("uid"), "音频标识"),
+            name=text(raw.get("name"), "音频名称"),
+            file=text(raw.get("file"), "音频文件"),
+            description=text(raw.get("description"), "音频描述"),
+            ext=text(raw.get("ext"), "音频格式") or "mp3",
+            duration_ms=integer(raw.get("duration_ms"), "音频时长"),
+            size=integer(raw.get("size"), "音频大小"),
+            created_at=integer(raw.get("created_at"), "创建时间"),
+            updated_at=integer(raw.get("updated_at"), "修改时间"),
         )
 
 
@@ -360,8 +363,8 @@ class PhaseAudio:
         if not raw:
             return cls()
         return cls(
-            playlist=_uid_or_none(raw.get("playlist"), "歌单标识"),
-            order=_text(raw.get("order"), "播放顺序") or "shuffle",
+            playlist=uid_or_none(raw.get("playlist"), "歌单标识"),
+            order=text(raw.get("order"), "播放顺序") or "shuffle",
         )
 
 
@@ -435,19 +438,19 @@ class Pomodoro:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Pomodoro:
         return cls(
-            uid=_text(raw.get("uid"), "番茄钟标识"),
-            name=_text(raw.get("name"), "番茄钟名称"),
-            description=_text(raw.get("description"), "番茄钟描述"),
-            duration_mode=_text(raw.get("duration_mode"), "时长模式"),
-            background=_uid_or_none(raw.get("background"), "背景标识"),
-            background_mode=_text(raw.get("background_mode"), "背景铺放方式") or "cover",
+            uid=text(raw.get("uid"), "番茄钟标识"),
+            name=text(raw.get("name"), "番茄钟名称"),
+            description=text(raw.get("description"), "番茄钟描述"),
+            duration_mode=text(raw.get("duration_mode"), "时长模式"),
+            background=uid_or_none(raw.get("background"), "背景标识"),
+            background_mode=text(raw.get("background_mode"), "背景铺放方式") or "cover",
             focus=PhaseAudio.from_dict(raw.get("focus")),
             rest=PhaseAudio.from_dict(raw.get("rest")),
-            ring=_uid_or_none(raw.get("ring"), "提示音标识"),
-            environment=_uid_or_none(raw.get("environment"), "环境音标识"),
-            font=_text(raw.get("font"), "字体") or "system",
-            created_at=_integer(raw.get("created_at"), "创建时间"),
-            updated_at=_integer(raw.get("updated_at"), "修改时间"),
+            ring=uid_or_none(raw.get("ring"), "提示音标识"),
+            environment=uid_or_none(raw.get("environment"), "环境音标识"),
+            font=text(raw.get("font"), "字体") or "system",
+            created_at=integer(raw.get("created_at"), "创建时间"),
+            updated_at=integer(raw.get("updated_at"), "修改时间"),
         )
 
 
@@ -483,36 +486,36 @@ class TimeStats:
         if not isinstance(raw, dict):
             return cls()
         stats = cls(
-            focus_ms=_integer(raw.get("focus_ms"), "专注时长"),
-            rest_ms=_integer(raw.get("rest_ms"), "休息时长"),
-            sessions=_integer(raw.get("sessions"), "完成次数"),
-            last_used_at=_integer(raw.get("last_used_at"), "最近使用时间"),
+            focus_ms=integer(raw.get("focus_ms"), "专注时长"),
+            rest_ms=integer(raw.get("rest_ms"), "休息时长"),
+            sessions=integer(raw.get("sessions"), "完成次数"),
+            last_used_at=integer(raw.get("last_used_at"), "最近使用时间"),
         )
         stats.normalize()
         return stats
 
 
 def _default_modes() -> list[DurationMode]:
-    now = _now()
+    created = now()
     return [
         DurationMode(
             uid=new_uid(),
             name="经典番茄",
-            segments=[25, 5, 25, 5, 25, 5, 25],
-            created_at=now,
-            updated_at=now,
+            segments=list(DEFAULT_MODE_SEGMENTS),
+            created_at=created,
+            updated_at=created,
         ),
         DurationMode(
             uid=new_uid(),
             name="深度专注",
             segments=[50, 10, 50],
-            created_at=now,
-            updated_at=now,
+            created_at=created,
+            updated_at=created,
         ),
     ]
 
 
-def _fill_default_modes(modes: dict[str, DurationMode]) -> bool:
+def fill_default_modes(modes: dict[str, DurationMode]) -> bool:
     if modes:
         return False
     for mode in _default_modes():
@@ -520,7 +523,7 @@ def _fill_default_modes(modes: dict[str, DurationMode]) -> bool:
     return True
 
 
-def _repair_references(
+def repair_references(
     modes: dict[str, DurationMode],
     backgrounds: dict[str, Background],
     rings: dict[str, AudioAsset],

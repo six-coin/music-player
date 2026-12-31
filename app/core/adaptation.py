@@ -10,6 +10,7 @@ import random
 from dataclasses import dataclass
 
 from app.models import (
+    ADAPTATION_DEFAULTS,
     BASE_MAX,
     BASE_MIN,
     SKIP_PERCENT_MAX,
@@ -19,10 +20,10 @@ from app.models import (
     Adaptation,
 )
 
-DEFAULT_WINDOW = 100
-DEFAULT_MIN_PLAYS = 10
-DEFAULT_BASE = 0.95
-DEFAULT_SKIP_PERCENT = 70
+DEFAULT_WINDOW = ADAPTATION_DEFAULTS["window"]
+DEFAULT_MIN_PLAYS = ADAPTATION_DEFAULTS["min_plays"]
+DEFAULT_BASE = ADAPTATION_DEFAULTS["base"]
+DEFAULT_SKIP_PERCENT = ADAPTATION_DEFAULTS["skip_percent"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,10 +99,6 @@ def base_percent(base: float) -> int:
     """存储用的比例 → 界面上的整数百分比（1–99）。"""
     return min(99, max(1, round(float(base) * 100)))
 
-
-def base_from_percent(percent: float) -> float:
-    """界面上的整数百分比 → 存储用的比例；越界夹取，不做隐式取整。"""
-    return min(BASE_MAX, max(BASE_MIN, float(percent) / 100.0))
 
 
 def skip_probability(records: str, params: Params) -> float:

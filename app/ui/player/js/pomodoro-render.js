@@ -68,69 +68,34 @@ function pomoPhaseValue(phase, key, fallback) {
   return nested[key] !== undefined ? nested[key] : fallback;
 }
 
+const PLAYER_SELECT = {
+  root: "pomo-select",
+  option: "pomo-option",
+  activeClass: "is-active",
+  value: "pomo-select-value",
+  menu: "pomo-select-menu",
+  arrow: "pomo-select-arrow",
+};
+
 function pomoSelect(attr, options, value, disabled) {
-  const current = options.find(function (option) {
-    return option.value === value;
-  });
-  const menu = options
-    .map(function (option) {
-      return (
-        '<button class="pomo-option' + (option.value === value ? " is-active" : "") +
-        '" type="button" role="option" data-value="' + esc(option.value) + '">' +
-        esc(option.label) + "</button>"
-      );
-    })
-    .join("");
-  return (
-    '<div class="pomo-select' + (disabled ? " is-disabled" : "") + '" ' + attr +
-    ' role="combobox" tabindex="0" aria-expanded="false" aria-haspopup="listbox" data-value="' +
-    esc(value) + '"><span class="pomo-select-value">' +
-    esc(current ? current.label : "") +
-    '</span><svg class="pomo-select-arrow" viewBox="0 0 12 12" aria-hidden="true">' +
-    '<path d="M2.5 4.5L6 8l3.5-3.5"/></svg>' +
-    '<div class="pomo-select-menu" role="listbox">' + menu + "</div></div>"
-  );
+  const rootClass = "pomo-select" + (disabled ? " is-disabled" : "");
+  return renderSelectMarkup(attr, options, value, PLAYER_SELECT, rootClass);
 }
 
 function pomoSetSelectValue(select, value, notify) {
-  select.dataset.value = value;
-  const option = select.querySelector('.pomo-option[data-value="' + value + '"]');
-  const label = select.querySelector(".pomo-select-value");
-  if (label) label.textContent = option ? option.textContent : value;
-  select.querySelectorAll(".pomo-option").forEach(function (node) {
-    node.classList.toggle("is-active", node.dataset.value === value);
-  });
-  if (notify) {
-    select.dispatchEvent(
-      new CustomEvent("selectchange", { bubbles: true, detail: { value: value } })
-    );
-  }
+  applySelectValue(select, value, notify, PLAYER_SELECT);
 }
 
 function pomoCloseSelects(except) {
-  qsa(".pomo-select.open").forEach(function (select) {
-    if (select === except) return;
-    select.classList.remove("open");
-    select.setAttribute("aria-expanded", "false");
-  });
+  closeOpenSelects(except, PLAYER_SELECT);
 }
 
 function pomoToggleSelect(select) {
-  const open = select.classList.contains("open");
-  pomoCloseSelects(select);
-  select.classList.toggle("open", !open);
-  select.setAttribute("aria-expanded", String(!open));
+  toggleSelectOpen(select, PLAYER_SELECT);
 }
 
 function pomoStepSelect(select, delta) {
-  const options = qsa(".pomo-option", select);
-  if (!options.length) return;
-  let index = options.findIndex(function (node) {
-    return node.dataset.value === select.dataset.value;
-  });
-  if (index === -1) index = 0;
-  index = Math.min(options.length - 1, Math.max(0, index + delta));
-  pomoSetSelectValue(select, options[index].dataset.value, true);
+  stepSelectOption(select, delta, PLAYER_SELECT);
 }
 
 function pomoInitSelects() {
@@ -178,31 +143,19 @@ function pomoInitSelects() {
 }
 
 function pomoPlaylistOptions() {
-  return [{ value: "", label: T("pomodoro.none") }].concat(
-    (pomodoroOptions().playlists || []).map(function (playlist) {
-      return { value: playlist.uid, label: playlist.title };
-    })
-  );
+  return noneFirstOptions(pomodoroOptions().playlists, "uid", "title");
 }
 
 function pomoAssetOptions(list) {
-  return [{ value: "", label: T("pomodoro.none") }].concat(
-    (list || []).map(function (item) {
-      return { value: item.uid, label: item.name };
-    })
-  );
+  return noneFirstOptions(list, "uid", "name");
 }
 
 function pomoModeOptions() {
-  return (pomodoroOptions().duration_modes || []).map(function (mode) {
-    return { value: mode.uid, label: mode.name + " · " + mode.summary };
-  });
+  return pomodoroModeOptionsFor(pomodoroOptions().duration_modes);
 }
 
 function pomoValueOptions(prefix, values) {
-  return (values || []).map(function (value) {
-    return { value: value, label: T(prefix + "." + value) };
-  });
+  return pomodoroValueOptions(prefix, values);
 }
 
 function pomoDetailRow(label, control) {
@@ -237,25 +190,38 @@ function pomoPhaseBlock(selected, phase, title) {
   );
 }
 
-/* 左下角计时器的整体比例：100% 就是默认大小，范围 20%–500%。 */
+/* 左下角计时器的整体比例：范围来自后端快照（默认 20%–500%）。 */
+function pomoScaleBounds() {
+  const prefs = pomodoroPreferences();
+  const min = Math.round((Number(prefs.hud_scale_min) || 0.2) * 100);
+  const max = Math.round((Number(prefs.hud_scale_max) || 5) * 100);
+  return { min: min, max: Math.max(min + 1, max) };
+}
+
+/* 滑杆的填充按 (值 - 最小值) / 区间 算：min 不是 0 时不能直接用百分比。 */
+function pomoScaleRatio(percent) {
+  const bounds = pomoScaleBounds();
+  const ratio = (Number(percent) - bounds.min) / (bounds.max - bounds.min);
+  return Math.min(1, Math.max(0, ratio));
+}
+
+function pomoScaleFill(percent) {
+  return Math.round(pomoScaleRatio(percent) * 1000) / 10;
+}
+
 function pomoScaleRow() {
+  const bounds = pomoScaleBounds();
   const scale = Number(pomodoroPreferences().hud_scale) || 1;
   const percent = Math.round(scale * 100);
   return (
     '<div class="pomo-detail-row"><span class="pomo-detail-label">' +
     esc(T("pomodoro.item.hud_scale")) + '</span>' +
     '<div class="pomo-scale"><input class="slider" id="pomo-hud-scale" type="range" ' +
-    'min="20" max="500" step="5" value="' + percent + '" style="--fill: ' +
-    pomoScaleFill(percent) + '%">' +
+    'min="' + bounds.min + '" max="' + bounds.max + '" step="5" value="' + percent +
+    '" style="--fill: ' + pomoScaleFill(percent) + '%">' +
     '<span class="pomo-scale-value" id="pomo-hud-scale-value">' + percent +
     "%</span></div></div>"
   );
-}
-
-/* 滑杆的填充按 (值 - 最小值) / 区间 算：min 不是 0 时不能直接用百分比。 */
-function pomoScaleFill(percent) {
-  const ratio = (Number(percent) - 20) / 480;
-  return Math.round(Math.min(1, Math.max(0, ratio)) * 1000) / 10;
 }
 
 function pomodoroDetailMarkup(selected) {

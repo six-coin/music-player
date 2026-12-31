@@ -109,6 +109,3 @@ class TotalStore:
             self.save(songs)
             return True
 
-
-def default_totals_store() -> TotalStore:
-    return TotalStore(paths.TOTALS_PATH)

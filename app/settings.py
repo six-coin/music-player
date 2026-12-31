@@ -14,7 +14,7 @@ from typing import Any
 
 from app import i18n, keymap, logging_setup, paths
 from app.errors import ConfigError
-from app.models import Adaptation
+from app.models import ADAPTATION_DEFAULTS, Adaptation
 from app.system import atomic
 from app.system import theme as theme_tool
 from app.system.filelock import exclusive
@@ -36,12 +36,7 @@ DEFAULTS: dict[str, Any] = {
         "log_level": logging_setup.DEFAULT_LEVEL,
         "log_cleanup": True,
         "log_retention_days": logging_setup.DEFAULT_RETENTION_DAYS,
-        "adaptation": {
-            "window": 100,
-            "min_plays": 10,
-            "base": 0.95,
-            "skip_percent": 70,
-        },
+        "adaptation": dict(ADAPTATION_DEFAULTS),
     },
     "import": {
         "dir": "",
@@ -179,7 +174,7 @@ def clamp(raw: dict[str, Any]) -> dict[str, Any]:
     # 音乐导入一律清元数据：旧配置里残留的 clean_audio 原样留着，但不再读取。
 
     audition = _section(data, "audition")
-    audition["volume"] = _volume(audition.get("volume"), 0.2)
+    audition["volume"] = _volume(audition.get("volume"), DEFAULTS["audition"]["volume"])
 
     simple = _section(data, "simple")
     simple["order"] = _choice(simple.get("order"), SIMPLE_ORDERS, "shuffle")
@@ -192,7 +187,7 @@ def clamp(raw: dict[str, Any]) -> dict[str, Any]:
 
     player = _section(data, "player")
     player["order"] = _choice(player.get("order"), PLAYER_ORDERS, "shuffle")
-    player["volume"] = _volume(player.get("volume"), 0.2)
+    player["volume"] = _volume(player.get("volume"), DEFAULTS["player"]["volume"])
     player["remember_progress"] = _bool(player.get("remember_progress"), True)
     player["keys"] = keymap.clamp("player", player.get("keys"))
     player["last_playlist"] = _optional_text(player.get("last_playlist"))

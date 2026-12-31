@@ -13,6 +13,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.errors import DataError
+from app.validation import (
+    integer,
+    number,
+    optional_float,
+    optional_int,
+    string_list,
+    text,
+    unique,
+)
 
 AUDIO_EXTS = ("mp3", "m4a")
 PLAYLIST_KINDS = ("manual", "filter", "weighted", "default")
@@ -21,6 +30,8 @@ FILTER_TARGETS = ("all", "music", "playlist", "tag", "author")
 
 WINDOW_MIN = 10
 WINDOW_MAX = 1000
+#: 自适应参数的出厂默认值；设置读写与判定参数共用这一份。
+ADAPTATION_DEFAULTS = {"window": 100, "min_plays": 10, "base": 0.95, "skip_percent": 70}
 #: 跳过基数在界面上是 1–99 的整数百分比，存储仍是 0.01–0.99 的比例：
 #: 概率公式直接乘比例，少一次换算；0 没有意义——关掉自适应就够了。
 BASE_MIN = 0.01
@@ -40,76 +51,6 @@ def new_uid() -> str:
 
 def is_md5(value: object) -> bool:
     return isinstance(value, str) and len(value) == 32 and set(value) <= _HEX
-
-
-def _text(value: object, label: str) -> str:
-    if value is None:
-        return ""
-    if not isinstance(value, str):
-        raise DataError(f"{label} 必须是字符串")
-    return value.strip()
-
-
-def _integer(value: object, label: str, default: int = 0) -> int:
-    if value is None:
-        return default
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise DataError(f"{label} 必须是整数")
-    return value
-
-
-def _number(value: object, label: str, default: float = 0.0) -> float:
-    if value is None:
-        return default
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise DataError(f"{label} 必须是数字")
-    return float(value)
-
-
-def _optional_int(value: object, label: str) -> int | None:
-    """读配置字段用：类型不对就当作没写，不让一条坏字段把整份配置拦下。"""
-    if value is None:
-        return None
-    try:
-        return _integer(value, label)
-    except DataError:
-        return None
-
-
-def _optional_float(value: object, label: str) -> float | None:
-    if value is None:
-        return None
-    try:
-        number = _number(value, label)
-    except DataError:
-        return None
-    if not math.isfinite(number):
-        return None
-    return number
-
-
-def _unique(items: list[str]) -> list[str]:
-    """去重并保留首次出现的顺序。"""
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if item and item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
-
-
-def _string_list(value: object, label: str) -> list[str]:
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise DataError(f"{label} 必须是列表")
-    result: list[str] = []
-    for item in value:
-        if not isinstance(item, str):
-            raise DataError(f"{label} 的每一项都必须是字符串")
-        result.append(item.strip())
-    return _unique(result)
 
 
 @dataclass(slots=True)
@@ -134,9 +75,9 @@ class Author:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Author:
         return cls(
-            uid=_text(raw.get("uid"), "作者标识"),
-            name=_text(raw.get("name"), "作者名称"),
-            description=_text(raw.get("description"), "作者简介"),
+            uid=text(raw.get("uid"), "作者标识"),
+            name=text(raw.get("name"), "作者名称"),
+            description=text(raw.get("description"), "作者简介"),
         )
 
 
@@ -159,7 +100,7 @@ class Tag:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Tag:
-        return cls(uid=_text(raw.get("uid"), "标签标识"), name=_text(raw.get("name"), "标签名称"))
+        return cls(uid=text(raw.get("uid"), "标签标识"), name=text(raw.get("name"), "标签名称"))
 
 
 @dataclass(slots=True)
@@ -203,8 +144,8 @@ class TagGroup:
         if not isinstance(raw_tags, list):
             raise DataError("标签组的 tags 必须是列表")
         return cls(
-            uid=_text(raw.get("uid"), "标签组标识"),
-            name=_text(raw.get("name"), "标签组名称"),
+            uid=text(raw.get("uid"), "标签组标识"),
+            name=text(raw.get("name"), "标签组名称"),
             compulsory=bool(raw.get("compulsory", False)),
             unique=bool(raw.get("unique", False)),
             tags=[Tag.from_dict(item) for item in raw_tags],
@@ -228,9 +169,9 @@ class Music:
         return self.names[0] if self.names else self.md5[:8]
 
     def normalize(self) -> None:
-        self.names = _unique([name.strip() for name in self.names])
-        self.authors = _unique([uid.strip() for uid in self.authors])
-        self.tags = _unique([uid.strip() for uid in self.tags])
+        self.names = unique([name.strip() for name in self.names])
+        self.authors = unique([uid.strip() for uid in self.authors])
+        self.tags = unique([uid.strip() for uid in self.tags])
         self.ext = self.ext.strip().lower()
         self.duration_ms = max(0, self.duration_ms)
         self.size = max(0, self.size)
@@ -262,15 +203,15 @@ class Music:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Music:
         return cls(
-            md5=_text(raw.get("md5"), "歌曲标识"),
-            names=_string_list(raw.get("names"), "歌曲名称"),
-            authors=_string_list(raw.get("authors"), "歌曲作者"),
-            tags=_string_list(raw.get("tags"), "歌曲标签"),
-            ext=_text(raw.get("ext"), "音频格式"),
-            duration_ms=_integer(raw.get("duration_ms"), "时长"),
-            size=_integer(raw.get("size"), "文件大小"),
-            created_at=_integer(raw.get("created_at"), "导入时间"),
-            updated_at=_integer(raw.get("updated_at"), "修改时间"),
+            md5=text(raw.get("md5"), "歌曲标识"),
+            names=string_list(raw.get("names"), "歌曲名称"),
+            authors=string_list(raw.get("authors"), "歌曲作者"),
+            tags=string_list(raw.get("tags"), "歌曲标签"),
+            ext=text(raw.get("ext"), "音频格式"),
+            duration_ms=integer(raw.get("duration_ms"), "时长"),
+            size=integer(raw.get("size"), "文件大小"),
+            created_at=integer(raw.get("created_at"), "导入时间"),
+            updated_at=integer(raw.get("updated_at"), "修改时间"),
         )
 
 
@@ -285,7 +226,7 @@ class Filter:
 
     def normalize(self, weighted: bool = False) -> None:
         self.target = self.target.strip().lower()
-        self.values = _unique([value.strip() for value in self.values])
+        self.values = unique([value.strip() for value in self.values])
         if self.target == "all":
             self.values = []
         if weighted:
@@ -330,10 +271,10 @@ class Filter:
     def from_dict(cls, raw: dict[str, Any]) -> Filter:
         weight = raw.get("weight")
         return cls(
-            mode=_text(raw.get("mode"), "条件方式"),
-            target=_text(raw.get("target"), "条件对象"),
-            values=_string_list(raw.get("values"), "条件对象列表"),
-            weight=1.0 if weight is None else _number(weight, "条件权重", default=1.0),
+            mode=text(raw.get("mode"), "条件方式"),
+            target=text(raw.get("target"), "条件对象"),
+            values=string_list(raw.get("values"), "条件对象列表"),
+            weight=1.0 if weight is None else number(weight, "条件权重", default=1.0),
         )
 
 
@@ -381,10 +322,10 @@ class Adaptation:
             return cls()
         return cls(
             enabled=bool(raw.get("enabled", False)),
-            window=_optional_int(raw.get("window"), "记录窗口"),
-            min_plays=_optional_int(raw.get("min_plays"), "最少记录数"),
-            base=_optional_float(raw.get("base"), "跳过基数"),
-            skip_percent=_optional_int(raw.get("skip_percent"), "跳过判定百分比"),
+            window=optional_int(raw.get("window"), "记录窗口"),
+            min_plays=optional_int(raw.get("min_plays"), "最少记录数"),
+            base=optional_float(raw.get("base"), "跳过基数"),
+            skip_percent=optional_int(raw.get("skip_percent"), "跳过判定百分比"),
         )
 
 
@@ -416,7 +357,7 @@ class Playlist:
             self.source_uid = None
         if not self.builtin:
             self.source_uid = None
-        self.entries = _unique([entry.strip() for entry in self.entries])
+        self.entries = unique([entry.strip() for entry in self.entries])
         if self.kind == "manual":
             self.filters = []
         elif self.kind == "filter":
@@ -496,15 +437,15 @@ class Playlist:
         name = raw.get("name")
         source = raw.get("source_uid")
         return cls(
-            uid=_text(raw.get("uid"), "歌单标识"),
-            name=None if name is None else _text(name, "歌单名称"),
+            uid=text(raw.get("uid"), "歌单标识"),
+            name=None if name is None else text(name, "歌单名称"),
             builtin=bool(raw.get("builtin", False)),
-            kind=_text(raw.get("kind"), "歌单类型"),
-            source_uid=None if source is None else _text(source, "默认歌单来源"),
-            entries=_string_list(raw.get("entries"), "歌单曲目"),
+            kind=text(raw.get("kind"), "歌单类型"),
+            source_uid=None if source is None else text(source, "默认歌单来源"),
+            entries=string_list(raw.get("entries"), "歌单曲目"),
             filters=[Filter.from_dict(item) for item in raw_filters],
             adaptation=Adaptation.from_dict(raw.get("adaptation")),
             hidden_in_player=bool(raw.get("hidden_in_player", False)),
-            created_at=_integer(raw.get("created_at"), "创建时间"),
-            updated_at=_integer(raw.get("updated_at"), "修改时间"),
+            created_at=integer(raw.get("created_at"), "创建时间"),
+            updated_at=integer(raw.get("updated_at"), "修改时间"),
         )

@@ -232,7 +232,7 @@ function adaptationCard(playlist) {
       adapt.window,
       defaults.window,
       overridden("window"),
-      { min: 10, max: 1000 }
+      adaptationRange("window")
     ) +
     adaptRow(
       "min_plays",
@@ -242,7 +242,7 @@ function adaptationCard(playlist) {
       adapt.min_plays,
       defaults.min_plays,
       overridden("min_plays"),
-      { min: 0, max: 1000 }
+      adaptationRange("min_plays")
     ) +
     adaptRow(
       "base",
@@ -252,7 +252,7 @@ function adaptationCard(playlist) {
       adapt.base,
       defaults.base,
       overridden("base"),
-      { min: 1, max: 99 }
+      adaptationRange("base")
     ) +
     adaptRow(
       "skip_percent",
@@ -262,7 +262,7 @@ function adaptationCard(playlist) {
       adapt.skip_percent,
       defaults.skip_percent,
       overridden("skip_percent"),
-      { min: 1, max: 100 }
+      adaptationRange("skip_percent")
     ) +
     "</section>"
   );

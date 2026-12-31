@@ -54,7 +54,7 @@ function bindEvents() {
   qs("#pomodoro-detail").addEventListener("input", function (event) {
     if (event.target.id !== "pomo-hud-scale") return;
     const value = Number(event.target.value);
-    setFill(event.target, (value - 20) / 480);
+    setFill(event.target, pomoScaleRatio(value));
     const label = qs("#pomo-hud-scale-value");
     if (label) label.textContent = value + "%";
   });

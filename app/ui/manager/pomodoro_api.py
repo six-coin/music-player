@@ -160,7 +160,7 @@ class PomodoroApiMixin:
                 self.pomodoro.set_preferences(patch if isinstance(patch, dict) else {})
             except Exception:
                 logger.exception("保存番茄钟偏好失败")
-                return self._pomodoro_error(i18n.t("pomodoro.invalid"))
+                return self._fail_message(i18n.t("pomodoro.invalid"))
             return self._snapshot()
 
     def _pomodoro_item_payload(self, item) -> dict[str, Any]:
@@ -237,7 +237,7 @@ class PomodoroApiMixin:
             try:
                 item = self.pomodoro.create_item(str(name or ""))
             except DataError as error:
-                return self._pomodoro_error(str(error))
+                return self._fail_message(str(error))
             self.section = "pomodoro"
             self.selection = {"kind": "pomodoro", "uid": item.uid}
             return self._snapshot()
@@ -247,7 +247,7 @@ class PomodoroApiMixin:
             try:
                 self.pomodoro.update_item(uid, patch if isinstance(patch, dict) else {})
             except DataError as error:
-                return self._pomodoro_error(str(error))
+                return self._fail_message(str(error))
             return self._snapshot()
 
     def rename_pomodoro(self, uid: str, name: str) -> dict[str, Any]:
@@ -277,7 +277,7 @@ class PomodoroApiMixin:
             try:
                 mode = self.pomodoro.create_mode(str(name or ""), list(segments or []))
             except DataError as error:
-                return self._pomodoro_error(str(error))
+                return self._fail_message(str(error))
             self.section = "pomodoro"
             self.selection = {"kind": "duration_mode", "uid": mode.uid}
             return self._snapshot()
@@ -287,7 +287,7 @@ class PomodoroApiMixin:
             try:
                 self.pomodoro.update_mode(uid, patch if isinstance(patch, dict) else {})
             except DataError as error:
-                return self._pomodoro_error(str(error))
+                return self._fail_message(str(error))
             return self._snapshot()
 
     def rename_duration_mode(self, uid: str, name: str) -> dict[str, Any]:
@@ -380,23 +380,12 @@ class PomodoroApiMixin:
     def browse_pomodoro_asset(self, kind: str) -> dict[str, Any]:
         if kind not in ASSET_FILTERS:
             return {"path": ""}
-        if self._window is None:
-            return {"path": ""}
-        try:
-            result = self._window.create_file_dialog(
-                webview.OPEN_DIALOG,
-                directory=self._start_dir(),
-                allow_multiple=False,
-                file_types=ASSET_FILTERS[kind],
-            )
-        except Exception as error:
-            logger.error("打开番茄钟文件对话框失败：%s", error)
-            return {"path": ""}
-        if not result:
-            return {"path": ""}
-        if isinstance(result, str):
-            return {"path": result}
-        return {"path": str(result[0])}
+        picked = self._dialog_paths(
+            webview.OPEN_DIALOG,
+            directory=self._start_dir(),
+            file_types=ASSET_FILTERS[kind],
+        )
+        return {"path": picked[0] if picked else ""}
 
     def probe_pomodoro_source(self, path: str) -> dict[str, Any]:
         try:
@@ -471,12 +460,6 @@ class PomodoroApiMixin:
                 task_id,
                 result={"uid": record.uid, "kind": kind, "name": record.name},
             )
-
-    def _pomodoro_error(self, message: str) -> dict[str, Any]:
-        snapshot = self._snapshot()
-        snapshot["ok"] = False
-        snapshot["message"] = message
-        return snapshot
 
 
 def make_store(base: Path) -> PomodoroStore:

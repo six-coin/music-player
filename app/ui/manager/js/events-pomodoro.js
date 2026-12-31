@@ -116,10 +116,6 @@ function bindPomodoroEvents() {
     }
     if (event.target.matches("[data-pomo-audition-volume]")) {
       applyPomodoroAuditionVolume(event.target.value, true);
-      return;
-    }
-    if (event.target.matches("[data-pomo-audition-seek]")) {
-      seekPomodoroAudition(event.target.value);
     }
   });
 
@@ -249,81 +245,30 @@ async function savePomodoroDescription(input) {
 
 /* 分组内拖拽：只允许同组，松手时把这一组的 uid 顺序交给后端。 */
 function bindPomodoroGroupDrag(host) {
-  let dragKind = null;
-  let dragUid = null;
-  let dragRow = null;
-
-  const clear = function () {
-    dragKind = null;
-    dragUid = null;
-    dragRow = null;
-    qsa("[data-pomo-row]", host).forEach(function (node) {
-      node.classList.remove("is-dragging", "drop-before", "drop-after");
-    });
-  };
-
-  host.addEventListener("dragstart", function (event) {
-    const row = event.target.closest("[data-pomo-row]");
-    if (!row) return;
-    dragKind = row.dataset.pomoKind;
-    dragUid = row.dataset.pomoUid;
-    dragRow = row;
-    row.classList.add("is-dragging");
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", dragUid);
-    }
-  });
-
-  host.addEventListener("dragover", function (event) {
-    const row = event.target.closest("[data-pomo-row]");
-    if (!row || !dragKind || row.dataset.pomoKind !== dragKind) return;
-    event.preventDefault();
-    qsa("[data-pomo-row]", host).forEach(function (node) {
-      node.classList.remove("drop-before", "drop-after");
-    });
-    const rect = row.getBoundingClientRect();
-    row.classList.add(event.clientY > rect.top + rect.height / 2 ? "drop-after" : "drop-before");
-  });
-
-  host.addEventListener("drop", function (event) {
-    const row = event.target.closest("[data-pomo-row]");
-    if (!row || !dragKind || row.dataset.pomoKind !== dragKind) return;
-    event.preventDefault();
-    const after = row.classList.contains("drop-after");
-    const group = row.closest("[data-pomo-group]");
-    const nodes = group ? qsa("[data-pomo-row]", group) : [];
-    const from = nodes.indexOf(dragRow);
-    const target = nodes.indexOf(row);
-    if (from === -1 || target === -1 || from === target) {
-      clear();
-      return;
-    }
-    let index = target + (after ? 1 : 0);
-    if (from < index) index -= 1;
-    if (index === from) {
-      clear();
-      return;
-    }
-    const order = nodes.map(function (node) {
+  bindDragSort(host, {
+    row: "[data-pomo-row]",
+    key: function (node) {
       return node.dataset.pomoUid;
-    });
-    const moved = order.splice(from, 1)[0];
-    order.splice(index, 0, moved);
-    const kind = dragKind;
-    clear();
-    const method = {
-      pomodoro: "reorder_pomodoros",
-      duration_mode: "reorder_duration_modes",
-      background: "reorder_backgrounds",
-      ring: "reorder_rings",
-      environment: "reorder_environments",
-    }[kind];
-    if (!method) return;
-    call(method, order).then(function (data) {
-      if (data) apply(data);
-    });
+    },
+    scope: function (node) {
+      return node.closest("[data-pomo-group]") || host;
+    },
+    accept: function (source, target) {
+      return source.dataset.pomoKind === target.dataset.pomoKind;
+    },
+    commit: function (order, source) {
+      const kind = source ? source.dataset.pomoKind : "";
+      const method = {
+        pomodoro: "reorder_pomodoros",
+        duration_mode: "reorder_duration_modes",
+        background: "reorder_backgrounds",
+        ring: "reorder_rings",
+        environment: "reorder_environments",
+      }[kind];
+      if (!method) return;
+      call(method, order).then(function (data) {
+        if (data) apply(data);
+      });
+    },
   });
-
-  host.addEventListener("dragend", clear);
 }

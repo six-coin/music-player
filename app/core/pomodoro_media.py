@@ -59,10 +59,7 @@ class SegmentOptions:
 
     def normalized(self, duration_ms: int) -> SegmentOptions:
         """把用户填的毫秒夹进片长，并保证淡化不超过半段。"""
-        total = max(0, duration_ms)
-        start = min(self.start_ms, max(0, total - 100))
-        end = total if self.end_ms <= start else min(self.end_ms, total)
-        length = max(100, end - start)
+        start, end, length = ffmpeg.trim_bounds(duration_ms, self.start_ms, self.end_ms)
         fade = min(MAX_FADE_MS, max(MIN_FADE_MS, self.fade_ms))
         if length >= MIN_CLIP_MS:
             fade = min(fade, max(MIN_FADE_MS, length // 2 - 50))

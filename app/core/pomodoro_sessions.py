@@ -17,9 +17,10 @@ from typing import Any
 
 from app import paths
 from app.errors import ConfigError, DataError
-from app.models import _integer, _text, is_md5
+from app.models import is_md5
 from app.system import atomic
 from app.system.filelock import exclusive
+from app.validation import integer, text
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +63,11 @@ class SessionRecord:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> SessionRecord:
         return cls(
-            uid=_text(raw.get("uid"), "番茄钟标识"),
-            started_at=_integer(raw.get("started_at"), "开始时间"),
-            ended_at=_integer(raw.get("ended_at"), "结束时间"),
-            focus_ms=_integer(raw.get("focus_ms"), "专注时长"),
-            rest_ms=_integer(raw.get("rest_ms"), "休息时长"),
+            uid=text(raw.get("uid"), "番茄钟标识"),
+            started_at=integer(raw.get("started_at"), "开始时间"),
+            ended_at=integer(raw.get("ended_at"), "结束时间"),
+            focus_ms=integer(raw.get("focus_ms"), "专注时长"),
+            rest_ms=integer(raw.get("rest_ms"), "休息时长"),
         )
 
 

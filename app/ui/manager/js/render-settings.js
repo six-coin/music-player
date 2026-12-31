@@ -173,6 +173,14 @@ function settingsGeneral() {
       .join("") +
     "</div>";
 
+  const windowRange = adaptationRange("window");
+  const minPlaysRange = adaptationRange("min_plays");
+  const baseRange = adaptationRange("base");
+  const skipRange = adaptationRange("skip_percent");
+  const retentionRange = snapshotLimits().log_retention_days || [1, 365];
+  const defaultRetention = snapshotDefaults().log_retention_days ?? 30;
+  const defaultBasePercent = snapshotDefaults().base_percent ?? 95;
+
   const adaptRow = function (key, label, unit, min, max, step, value) {
     return settingsRow(
       label,
@@ -227,13 +235,21 @@ function settingsGeneral() {
     ) +
     settingsCard(
       T("settings.adaptation_defaults"),
-      adaptRow("window", T("adaptation.window"), T("adaptation.times"), 10, 1000, 1, adapt.window) +
+      adaptRow(
+        "window",
+        T("adaptation.window"),
+        T("adaptation.times"),
+        windowRange.min,
+        windowRange.max,
+        1,
+        adapt.window
+      ) +
         adaptRow(
           "min_plays",
           T("adaptation.min_plays"),
           T("adaptation.times"),
-          0,
-          1000,
+          minPlaysRange.min,
+          minPlaysRange.max,
           1,
           adapt.min_plays
         ) +
@@ -241,17 +257,17 @@ function settingsGeneral() {
           "base",
           T("adaptation.base"),
           T("adaptation.percent"),
+          baseRange.min,
+          baseRange.max,
           1,
-          99,
-          1,
-          Math.round((adapt.base === undefined ? 0.95 : adapt.base) * 100)
+          Math.round((adapt.base === undefined ? defaultBasePercent / 100 : adapt.base) * 100)
         ) +
         adaptRow(
           "skip_percent",
           T("adaptation.skip_percent"),
           T("adaptation.percent"),
-          1,
-          100,
+          skipRange.min,
+          skipRange.max,
           1,
           adapt.skip_percent
         ),
@@ -286,8 +302,13 @@ function settingsGeneral() {
           T("settings.log_retention_days"),
           T("settings.log_retention_days_hint"),
           '<input class="input" id="log-retention-days" type="number" value="' +
-            esc(common.log_retention_days === undefined ? 30 : common.log_retention_days) +
-            '" min="1" max="365" step="1" style="width:110px">' +
+            esc(
+              common.log_retention_days === undefined
+                ? defaultRetention
+                : common.log_retention_days
+            ) +
+            '" min="' + retentionRange[0] + '" max="' + retentionRange[1] +
+            '" step="1" style="width:110px">' +
             '<span class="adapt-unit">' + esc(T("settings.days")) + "</span>"
         ),
       T("settings.logs_hint")
@@ -366,9 +387,11 @@ function settingsPomodoro() {
       settingsRow(
         T("pomodoro.item.hud_scale"),
         T("pomodoro.item.hud_scale_hint"),
-        '<div class="volume-line"><input class="range" type="range" min="20" max="500" ' +
-          'step="5" value="' + hudPercent + '" data-pomo-pref="hud_scale" ' +
-          'data-pomo-percent="1"><span class="volume-value" data-pomo-pref-value="hud_scale">' +
+        '<div class="volume-line"><input class="range" type="range" min="' +
+          pomodoroLimit("hud_scale_percent", [20, 500])[0] + '" max="' +
+          pomodoroLimit("hud_scale_percent", [20, 500])[1] + '" step="5" value="' + hudPercent +
+          '" data-pomo-pref="hud_scale" data-pomo-percent="1">' +
+          '<span class="volume-value" data-pomo-pref-value="hud_scale">' +
           hudPercent + "%</span></div>"
       ),
     T("pomodoro.pref.hint")
@@ -444,7 +467,7 @@ function settingsSimple() {
 
 function settingsPlayer() {
   const section = (state.data.settings && state.data.settings.player) || {};
-  const volume = Math.round((section.volume === undefined ? 0.2 : section.volume) * 100);
+  const volume = Math.round((section.volume === undefined ? (snapshotDefaults().player_volume ?? 0.2) : section.volume) * 100);
 
   return (
     settingsCard(
@@ -488,7 +511,7 @@ function settingsPlayer() {
 function settingsManager() {
   const data = state.data || {};
   const audition = (data.settings || {}).audition || {};
-  const auditionVolume = Math.round((audition.volume ?? 0.2) * 100);
+  const auditionVolume = Math.round((audition.volume ?? snapshotDefaults().audition_volume ?? 0.2) * 100);
   const debugOn = ((data.settings || {}).common || {}).debug === true;
 
   return (
