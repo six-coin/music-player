@@ -111,6 +111,7 @@ class Session:
             self._reload_records()
             queue = build_round(self._songs, self._order, self._deps.rng, self._last_sounded)
             total = len(queue)
+            progressed = False
             for index, md5 in enumerate(queue, 1):
                 # 每首歌判定前都看一眼磁盘：别的播放器写入或管理器清空后要立刻生效。
                 self._reload_records()
@@ -119,7 +120,15 @@ class Session:
                 outcome, seconds = self._play(md5, index, total)
                 if outcome is Outcome.QUIT:
                     return 0
+                if outcome in (Outcome.PLAYED, Outcome.SKIPPED):
+                    progressed = True
                 self._remember(md5, outcome, seconds)
+            if not progressed:
+                # 整轮都是缺文件、播放失败或自动跳过：不能原地重建下一轮，
+                # 否则会在没有等待的情况下无限空转（CPU 占满、日志刷屏）。
+                logger.warning("这一轮没有可播放的歌曲，停止播放")
+                self._deps.screen.message(i18n.t("simple.all_failed"))
+                return 1
 
     # ---------- 单曲 ----------
 
@@ -299,8 +308,11 @@ def main() -> int:
     warnings = bootstrap.prepare()
     if bootstrap.is_first_run():
         # 第一次运行还没有配置：先把管理器拉起来做初始设置。
-        bootstrap.launch_manager("simple")
+        started = bootstrap.launch_manager("simple")
         _say(i18n.t("simple.first_run"))
+        if not started:
+            _say(i18n.t("simple.launch_manager_failed"))
+            return 1
         return 0
 
     log_file = logging_setup.setup("simple")
@@ -399,11 +411,16 @@ def _run(log_file: Path) -> int:
                 songs,
                 warning,
             )
-            return session.run()
+            code = session.run()
     finally:
         player.close()
         screen.clear()
         logger.info("simple 退出，日志：%s", log_file)
+    if code == 1:
+        # 清屏之后再把原因留在控制台上，否则会被 screen.clear() 一起抹掉。
+        _say(i18n.t("simple.all_failed"))
+        _wait_key()
+    return code
 
 
 def _session_params(playlist: Playlist, settings: SettingsStore) -> Params:

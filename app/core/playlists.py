@@ -72,7 +72,13 @@ class PlaylistStore:
         if not isinstance(raw, dict):
             raise ConfigError(f"歌单结构错误：{self.path} 的顶层必须是对象")
 
-        for item in raw.get("items") or []:
+        raw_items = raw.get("items")
+        if raw_items is None:
+            raw_items = []
+        if not isinstance(raw_items, list):
+            self.warnings.append("歌单列表格式错误，整段已跳过")
+            raw_items = []
+        for item in raw_items:
             if not isinstance(item, dict):
                 self.warnings.append("歌单记录格式错误，已跳过一条")
                 continue

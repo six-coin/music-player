@@ -74,7 +74,9 @@ class _Handler(BaseHTTPRequestHandler):
             except ValueError:
                 start, end, status = 0, size - 1, 200
 
-        if start >= size:
+        if start >= size or end < start:
+            # 起点越界，或客户端给了反向区间（如 bytes=100-50）：按 RFC 返回 416，
+            # 不能算出负的 Content-Length。
             self.send_response(416)
             self.send_header("Content-Range", f"bytes */{size}")
             self.send_header("Content-Length", "0")

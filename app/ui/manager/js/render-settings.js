@@ -809,6 +809,9 @@ function dataDirHint(data) {
       ? T("about.data_dir_pending_failed", { path: data.data_dir_next })
       : T("about.data_dir_pending", { path: data.data_dir_next });
   }
+  if (status.status === "done" && status.warnings && status.warnings.length) {
+    return T("about.data_dir_migrated_warnings", { count: status.moved, path: data.data_dir });
+  }
   if (status.status === "done" && status.moved > 0) {
     return T("about.data_dir_migrated", { count: status.moved, path: data.data_dir });
   }

@@ -146,7 +146,11 @@ class PlayerSession:
 
     def can_prev(self) -> bool:
         if self.pin is not None:
-            return self.pin.origin_index > 0
+            origin = self._pin_origin_index()
+            return any(
+                self._verdict(self.order[position], judge=False) == "take"
+                for position in range(origin - 1, -1, -1)
+            )
         return any(
             self._verdict(self.order[position], judge=False) == "take"
             for position in range(self.index - 1, -1, -1)
@@ -195,12 +199,8 @@ class PlayerSession:
             self._advance(judge=False, autoplay=autoplay)
         return True
 
-    def clear(self) -> None:
-        """回到「什么都没选」：停掉当前曲，歌单高亮也一起撤掉。
-
-        点番茄钟时用：主区域换成番茄详情后，普通播放器连控件都没有了，
-        再让音频在后台响着、空格还能恢复播放，是没有道理的。
-        """
+    def _reset(self) -> None:
+        """清空队列状态但不发命令：失败分支与 ``clear()`` 共用。"""
         self.playlist_uid = None
         self.pin = None
         self._songs = []
@@ -211,6 +211,14 @@ class PlayerSession:
         self.position_ms = 0
         self.playing = False
         self.empty = "no_selection"
+
+    def clear(self) -> None:
+        """回到「什么都没选」：停掉当前曲，歌单高亮也一起撤掉。
+
+        点番茄钟时用：主区域换成番茄详情后，普通播放器连控件都没有了，
+        再让音频在后台响着、空格还能恢复播放，是没有道理的。
+        """
+        self._reset()
         self._emit_stop()
 
     def restore(
@@ -227,15 +235,15 @@ class PlayerSession:
         """
         playlist = self._playlists.get(playlist_uid) if playlist_uid else None
         if playlist is None:
-            self.playlist_uid = None
-            self.empty = "no_selection"
+            # 失败分支必须把旧队列一起清掉：只改 playlist_uid 会留下「歌单为空、
+            # 却还记着上一张歌单的 current_md5 / order」的半截状态。
+            self._reset()
             return
 
         try:
             content = self._playlists.resolve(playlist.uid, self._library, self._rng)
         except PlaylistCycleError:
-            self.playlist_uid = None
-            self.empty = "no_selection"
+            self._reset()
             self.note(CYCLE)
             return
 
@@ -277,13 +285,18 @@ class PlayerSession:
 
     def previous(self) -> bool:
         if self.pin is not None:
-            # 退出 pin 时先把当前曲对回歌单里的原位置：即使前面没有可播的歌，
-            # 状态也必须停在「原歌单的原曲」上，不能留下「index 在歌单里、
-            # current_md5 却是歌单外那首」的半截状态。
-            self.index = max(0, min(self.pin.origin_index, len(self.order) - 1))
-            self.pin = None
-            if self.order:
-                self.current_md5 = self.order[self.index]
+            # 先找再改状态：前面没有可播的歌时必须原样留在被 pin 的那首上，
+            # 否则 current_md5 已经换成歌单里的歌、音频却还在放 pin 曲，
+            # 前后端状态就脱节了。
+            origin = self._pin_origin_index()
+            for position in range(origin - 1, -1, -1):
+                if self._verdict(self.order[position], judge=False) == "take":
+                    self.pin = None
+                    self.index = position
+                    self.current_md5 = self.order[position]
+                    self._emit(self.current_md5, 0, True)
+                    return True
+            return False
         for position in range(self.index - 1, -1, -1):
             if self._verdict(self.order[position], judge=False) == "take":
                 self.index = position
@@ -291,6 +304,12 @@ class PlayerSession:
                 self._emit(self.current_md5, 0, True)
                 return True
         return False
+
+    def _pin_origin_index(self) -> int:
+        """pin 曲在歌单里的原位置；歌单为空时返回 -1。"""
+        if self.pin is None or not self.order:
+            return -1
+        return max(0, min(self.pin.origin_index, len(self.order) - 1))
 
     def jump(self, md5: str) -> bool:
         if md5 == self.current_md5:

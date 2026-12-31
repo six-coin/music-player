@@ -233,3 +233,30 @@ def test_default_playlist_source_and_visibility(api):
     state = api.set_playlist_hidden(source.uid, True)
     payload = next(item for item in state["playlists"] if item["uid"] == source.uid)
     assert payload["hidden_in_player"] is True
+
+
+def test_update_filter_rejects_invalid_values_without_corrupting(api):
+    """非法标识不能写进条件：否则下次加载会把整条歌单当坏记录丢掉。"""
+    playlist = api.playlists.create("条件", "filter")
+    api.update_filter(playlist.uid, 0, {"target": "music", "values": [SONG_A]})
+
+    api.update_filter(playlist.uid, 0, {"values": ["not-an-md5"]})
+
+    assert playlist.filters[0].values == [SONG_A]
+    from app.core.playlists import PlaylistStore
+
+    reloaded = PlaylistStore(api.playlists.path)
+    reloaded.load()
+    assert reloaded.get(playlist.uid) is not None
+
+
+def test_playlist_used_by_pomodoro_cannot_be_deleted(api):
+    """番茄钟的专注 / 休息时段引用了歌单时，删除会破坏配置，必须拦住。"""
+    target = api.playlists.create("专注用", "manual")
+    item = api.pomodoro.create_item("晨间")
+    api.pomodoro.update_item(item.uid, {"focus": {"playlist": target.uid}})
+
+    state = api.delete_playlist(target.uid)
+
+    assert state["ok"] is False
+    assert api.playlists.get(target.uid) is not None

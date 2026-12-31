@@ -74,3 +74,14 @@ def test_state_carries_playlist_and_mode(simple_env):
     assert state.playlist == "默认歌单"
     assert state.order == "shuffle"
     assert state.total == 2
+
+
+def test_all_failed_stops_instead_of_spinning(simple_env):
+    """整轮都播不出来时必须退出，不能原地重建下一轮空转。"""
+    simple_env.add("a")
+    simple_env.add("b")
+    simple_env.player.fail = True
+
+    assert simple_env.run() == 1
+    assert len(simple_env.player.played) == 2  # 只尝试了一轮
+    assert simple_env.keys.calls == 0  # 没有进入按键轮询，更不会无限循环

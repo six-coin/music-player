@@ -253,6 +253,9 @@ def _move_contents(source: Path, target: Path) -> tuple[list[str], int]:
             continue
         destination = target / item.name
         if destination.exists():
+            # 不覆盖目标已有文件，但也不能静默跳过：旧目录里这一项会留下来，
+            # 结果写进 warnings，由启动日志与设置页提示用户。
+            warnings.append(f"目标已存在同名项，未迁移：{item.name}")
             continue
         try:
             _move_item(item, destination)

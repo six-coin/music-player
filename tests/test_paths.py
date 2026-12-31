@@ -150,6 +150,8 @@ def test_reconcile_never_overwrites_existing_files(tmp_path, monkeypatch):
     paths._reconcile_data_dir()
 
     assert (target / "app.json").read_text(encoding="utf-8") == "new"
+    # 跳过的项必须留下警告，不能静默当作全部迁移完成。
+    assert any("app.json" in warning for warning in paths.MIGRATION["warnings"])
 
 
 # ---------- 只读文件 ----------

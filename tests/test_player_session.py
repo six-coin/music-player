@@ -265,3 +265,50 @@ def test_restore_can_autoplay_the_saved_track(tmp_path):
     assert session.command.md5 == md5("b")
     assert session.command.position_ms == 42000
     assert session.command.autoplay is True
+
+
+def test_previous_while_pinned_keeps_state_when_nothing_before(tmp_path):
+    """pin 在歌单第一首时按上一首：没有可播的前一首，状态必须原样不动。"""
+    session, library, _ = build(tmp_path)
+    library.musics[md5("e")] = Music(md5=md5("e"), names=["Outside"], ext="mp3")
+    session.load_playlist(UID, autoplay=True)
+    session.pick_loop_song(md5("e"))
+    before = session.command
+
+    assert session.can_prev() is False
+    assert session.previous() is False
+    assert session.pin is not None
+    assert session.current_md5 == md5("e")
+    assert session.command == before
+
+
+def test_previous_while_pinned_skips_unplayable_origin_prefix(tmp_path):
+    """pin 的原位置之前全是缺文件：同样不能把状态改成歌单里的歌。"""
+    hooks = Hooks(available=lambda item: item != md5("a"))
+    session, library, _ = build(tmp_path, hooks=hooks)
+    library.musics[md5("e")] = Music(md5=md5("e"), names=["Outside"], ext="mp3")
+    session.load_playlist(UID, autoplay=True)
+    assert session.current_md5 == md5("b")
+    session.pick_loop_song(md5("e"))
+
+    assert session.previous() is False
+    assert session.pin is not None
+    assert session.current_md5 == md5("e")
+
+
+def test_restore_failure_clears_stale_queue(tmp_path):
+    """歌单不存在导致 restore 失败时，旧队列与当前曲必须一起清掉。"""
+    session, _, _ = build(tmp_path)
+    session.load_playlist(UID, autoplay=True)
+    session.next()
+
+    session.restore("f" * 32, None, 0)
+
+    assert session.playlist_uid is None
+    assert session.current_md5 is None
+    assert session.order == []
+    assert session.pin is None
+    assert session.can_next() is False
+    assert session.empty == "no_selection"
+    assert session.next() is False
+    assert session.current_md5 is None

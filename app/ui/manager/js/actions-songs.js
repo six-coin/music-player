@@ -443,9 +443,23 @@ function openReplaceModal(taskId, music) {
     actions: [],
   });
 
+  let misses = 0;
+
   async function poll() {
     const task = await call("poll_task", taskId);
-    if (!task) return;
+    if (!task) {
+      misses += 1;
+      if (misses < 3) {
+        window.setTimeout(poll, 500);
+        return;
+      }
+      // 轮询连续失败也要把弹窗解锁，否则 dismissible:false 的进度框会把用户困住。
+      const line = qs("#replace-line");
+      if (line) line.textContent = T("song.replace_failed");
+      modalDismissible = true;
+      qs("#modal-close").hidden = false;
+      return;
+    }
     if (task.state === "running") {
       window.setTimeout(poll, 300);
       return;
@@ -464,6 +478,8 @@ function openReplaceModal(taskId, music) {
       note.className = "modal-note";
       note.textContent = (task.errors || []).join("；");
       qs("#replace-report").appendChild(note);
+    } else if (task.state === "cancelled" || task.state === "missing") {
+      line.textContent = T("song.replace_failed");
     } else {
       const report = task.result || {};
       line.textContent = T("song.replace_done");

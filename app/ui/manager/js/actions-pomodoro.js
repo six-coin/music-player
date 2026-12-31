@@ -182,6 +182,12 @@ function pomodoroReferrers(kind, uid) {
     if (kind === "background") return item.background === uid;
     if (kind === "ring") return item.ring === uid;
     if (kind === "environment") return item.environment === uid;
+    if (kind === "playlist") {
+      return (
+        (item.focus && item.focus.playlist === uid) ||
+        (item.rest && item.rest.playlist === uid)
+      );
+    }
     return false;
   });
 }

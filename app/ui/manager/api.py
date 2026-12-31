@@ -901,6 +901,10 @@ class ManagerApi(PomodoroApiMixin):
                 if condition.target == "playlist" and uid in condition.values:
                     names.append(self._playlist_title(playlist.uid))
                     break
+        # 番茄钟的专注 / 休息时段也引用歌单：删除会清掉它的引用，必须一起拦住。
+        for item in self.pomodoro.items.values():
+            if uid in (item.focus.playlist, item.rest.playlist):
+                names.append(item.name)
         return names
 
     def reorder_playlists(self, uids: list[str]) -> dict[str, Any]:
@@ -972,17 +976,25 @@ class ManagerApi(PomodoroApiMixin):
                 return self._snapshot()
             weighted = playlist.kind == "weighted"
             condition = playlist.filters[index]
+            # 先在副本上改并完整校验：非法值（例如不是 md5 的标识）一旦写进内存
+            # 或落盘，下次加载会把整条歌单当坏记录丢掉。
+            candidate = Filter(
+                mode=condition.mode,
+                target=condition.target,
+                values=list(condition.values),
+                weight=condition.weight,
+            )
             if isinstance(patch, dict):
                 if not weighted:
                     mode = patch.get("mode")
                     if mode in FILTER_MODES:
-                        condition.mode = mode
+                        candidate.mode = mode
                 target = patch.get("target")
                 if target in FILTER_TARGETS:
-                    condition.target = target
+                    candidate.target = target
                 values = patch.get("values")
                 if isinstance(values, list):
-                    condition.values = [str(value) for value in values]
+                    candidate.values = [str(value) for value in values]
                 if weighted and "weight" in patch:
                     raw_weight = patch.get("weight")
                     if (
@@ -990,11 +1002,13 @@ class ManagerApi(PomodoroApiMixin):
                         and isinstance(raw_weight, (int, float))
                         and math.isfinite(float(raw_weight))
                     ):
-                        condition.weight = float(raw_weight)
+                        candidate.weight = float(raw_weight)
             try:
-                condition.normalize(weighted=weighted)
+                candidate.normalize(weighted=weighted)
+                candidate.validate(weighted=weighted)
             except Exception:
                 return self._snapshot()
+            playlist.filters[index] = candidate
             self.playlists.touch(uid)
             self.playlists.save()
             return self._snapshot()
@@ -1101,11 +1115,16 @@ class ManagerApi(PomodoroApiMixin):
                     if value is None:
                         setattr(playlist.adaptation, key, None)
                         continue
+                    if isinstance(value, bool):
+                        continue
                     try:
+                        number = float(value)
+                        if not math.isfinite(number):
+                            continue
                         setattr(
                             playlist.adaptation,
                             key,
-                            float(value) if key == "base" else int(value),
+                            number if key == "base" else int(number),
                         )
                     except (TypeError, ValueError):
                         continue
@@ -1324,8 +1343,15 @@ class ManagerApi(PomodoroApiMixin):
         """
         for index, entry in enumerate(items, start=1):
             path = Path(entry["path"])
-            if self._task_patch(task_id, current=path.name) is None:
-                return
+            with self._lock:
+                task = self._tasks.get(task_id)
+                if task is None:
+                    return
+                if task.get("cancel"):
+                    task["state"] = "cancelled"
+                    task["current"] = ""
+                    return
+                task["current"] = path.name
 
             try:
                 prepared = prepare_import(path, True)
@@ -1336,8 +1362,11 @@ class ManagerApi(PomodoroApiMixin):
 
             with self._lock:
                 task = self._tasks.get(task_id)
-                if task is None:
+                if task is None or task.get("cancel"):
                     prepared.discard()
+                    if task is not None:
+                        task["state"] = "cancelled"
+                        task["current"] = ""
                     return
                 try:
                     outcome = commit_import(
@@ -1360,7 +1389,10 @@ class ManagerApi(PomodoroApiMixin):
                         self.library.save()
                 task["done"] = index
 
-        self._task_patch(task_id, state="done", current="")
+        with self._lock:
+            task = self._tasks.get(task_id)
+            cancelled = bool(task and task.get("cancel"))
+        self._task_patch(task_id, state="cancelled" if cancelled else "done", current="")
 
     def _record_import_error(self, task_id: str, message: str, index: int) -> None:
         with self._lock:
@@ -1436,6 +1468,13 @@ class ManagerApi(PomodoroApiMixin):
             return
 
         with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None or task.get("cancel"):
+                prepared.temp.unlink(missing_ok=True)
+                if task is not None:
+                    task["state"] = "cancelled"
+                    task["current"] = ""
+                return
             music = self.library.musics.get(md5)
             if music is None:
                 prepared.temp.unlink(missing_ok=True)

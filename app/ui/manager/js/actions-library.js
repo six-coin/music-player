@@ -136,13 +136,14 @@ function openCreatePlaylist() {
 
 function confirmDeletePlaylist(playlist) {
   const referrers = playlistReferrers(playlist.uid);
+  const pomodoros = pomodoroReferrers("playlist", playlist.uid);
   openModal({
     title: T("playlist.delete"),
     body:
       '<p class="modal-note">' +
       esc(T("playlist.delete_confirm", { name: playlist.title })) +
       "</p>" +
-      dependencyMarkup(playlistDeps(referrers)),
+      dependencyMarkup(playlistDeps(referrers).concat(pomodoroDeps(pomodoros))),
     actions: [
       { label: T("action.cancel"), onClick: closeModal },
       {

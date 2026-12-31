@@ -217,3 +217,24 @@ def test_unknown_shortcut_action_is_kept(tmp_path):
 
     assert store.get("player", "keys", "future") == "Ctrl+J"
     assert store.get("player", "keys", "next") == "Ctrl+C"
+
+
+def test_bool_volumes_fall_back_to_defaults(tmp_path):
+    """布尔值不是音量：true/false 不能变成 1.0 / 0.0。"""
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "audition": {"volume": True},
+                "player": {"volume": False, "last_position_ms": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    store = SettingsStore(path)
+
+    store.load()
+
+    assert store.data["audition"]["volume"] == 0.2
+    assert store.data["player"]["volume"] == 0.2
+    assert store.data["player"]["last_position_ms"] == 0

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -107,6 +108,16 @@ def _optional_text(value: Any) -> str | None:
     return None
 
 
+def _volume(value: Any, fallback: float) -> float:
+    """0–1 的音量：布尔值、非数字、NaN/Inf 一律回退默认值。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return fallback
+    number = float(value)
+    if not math.isfinite(number):
+        return fallback
+    return min(1.0, max(0.0, number))
+
+
 def _days(value: Any) -> int:
     """日志保留天数夹到 1–365；读不出数字就回退默认值。"""
     if isinstance(value, bool):
@@ -168,12 +179,7 @@ def clamp(raw: dict[str, Any]) -> dict[str, Any]:
     # 音乐导入一律清元数据：旧配置里残留的 clean_audio 原样留着，但不再读取。
 
     audition = _section(data, "audition")
-    audition_volume = audition.get("volume")
-    audition["volume"] = (
-        min(1.0, max(0.0, float(audition_volume)))
-        if isinstance(audition_volume, (int, float))
-        else 0.2
-    )
+    audition["volume"] = _volume(audition.get("volume"), 0.2)
 
     simple = _section(data, "simple")
     simple["order"] = _choice(simple.get("order"), SIMPLE_ORDERS, "shuffle")
@@ -186,16 +192,17 @@ def clamp(raw: dict[str, Any]) -> dict[str, Any]:
 
     player = _section(data, "player")
     player["order"] = _choice(player.get("order"), PLAYER_ORDERS, "shuffle")
-    volume = player.get("volume")
-    player["volume"] = (
-        min(1.0, max(0.0, float(volume))) if isinstance(volume, (int, float)) else 0.2
-    )
+    player["volume"] = _volume(player.get("volume"), 0.2)
     player["remember_progress"] = _bool(player.get("remember_progress"), True)
     player["keys"] = keymap.clamp("player", player.get("keys"))
     player["last_playlist"] = _optional_text(player.get("last_playlist"))
     player["last_md5"] = _optional_text(player.get("last_md5"))
     position = player.get("last_position_ms")
-    player["last_position_ms"] = max(0, int(position)) if isinstance(position, int) else 0
+    player["last_position_ms"] = (
+        max(0, position)
+        if isinstance(position, int) and not isinstance(position, bool)
+        else 0
+    )
 
     return data
 

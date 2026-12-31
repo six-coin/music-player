@@ -318,6 +318,8 @@ class PomodoroApiMixin:
 
     def update_pomodoro_asset(self, kind: str, uid: str, patch: dict[str, Any]) -> dict[str, Any]:
         """改资源的名称与描述。只返回 ``{"ok"}``：输入框逐字符触发，不重绘整页。"""
+        if not isinstance(patch, dict):
+            return {"ok": False}
         with self._lock:
             try:
                 if kind == "background":

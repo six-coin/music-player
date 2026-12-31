@@ -44,6 +44,8 @@ PICK_LIMIT = 200
 POSITION_SAVE_SECONDS = 10
 DEFAULT_SIZE = (960, 620)
 MIN_SIZE = (760, 480)
+#: 记录值超过这个尺寸就按上限处理；真正的屏幕夹取由窗口装配层完成。
+MAX_SIZE = (10000, 10000)
 
 
 def _milliseconds(value: object) -> int:
@@ -52,10 +54,10 @@ def _milliseconds(value: object) -> int:
     return max(0, int(value))
 
 
-def _clamp_size(value: object, low: int, fallback: int) -> int:
+def _clamp_size(value: object, low: int, high: int, fallback: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return fallback
-    return max(low, value)
+    return max(low, min(high, value))
 
 
 class PlayerApi(PomodoroApiMixin):
@@ -144,8 +146,8 @@ class PlayerApi(PomodoroApiMixin):
         window = raw.get("window")
         if isinstance(window, dict):
             self._window_size = (
-                _clamp_size(window.get("width"), MIN_SIZE[0], DEFAULT_SIZE[0]),
-                _clamp_size(window.get("height"), MIN_SIZE[1], DEFAULT_SIZE[1]),
+                _clamp_size(window.get("width"), MIN_SIZE[0], MAX_SIZE[0], DEFAULT_SIZE[0]),
+                _clamp_size(window.get("height"), MIN_SIZE[1], MAX_SIZE[1], DEFAULT_SIZE[1]),
             )
 
     def window_size(self) -> tuple[int, int]:

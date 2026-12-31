@@ -20,7 +20,9 @@ from app.core.player_session import Hooks, PlayerSession
 from app.core.pomodoro import (
     BACKGROUND_MODES,
     FONTS,
+    HUD_SCALE_DEFAULT,
     PLAY_ORDERS,
+    VOLUME_DEFAULT,
     PhaseAudio,
     Pomodoro,
     PomodoroStore,
@@ -41,6 +43,13 @@ def _seconds(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 0
     return max(0, int(value))
+
+
+def _number(value: object, fallback: float) -> float:
+    """数字参数：布尔值与非数字都回退默认值（bool 是 int 的子类，要单独排除）。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return fallback
+    return float(value)
 
 
 class PomodoroApiMixin:
@@ -270,11 +279,18 @@ class PomodoroApiMixin:
             config = self._phase_config(phase, overrides if isinstance(overrides, dict) else {})
             self._pomo_phase = phase_index
             if not config["playlist"]:
+                # 这一段不放音乐：把「当前正在放哪张歌单」也清掉，后面切回同一张
+                # 歌单时走 _pomo_resume 的恢复路径，而不是把旧状态当成还在播。
+                self._pomo_playlist_uid = None
                 return {"ok": True, "phase": phase, "play": False}
             playlist_uid = config["playlist"]
             if self._pomo_session.mode != config["order"]:
                 self._pomo_session.set_mode(config["order"])
-            if playlist_uid == self._pomo_playlist_uid and self._pomo_session.current_md5:
+            if (
+                self.playlists.get(playlist_uid) is not None
+                and playlist_uid == self._pomo_playlist_uid
+                and self._pomo_session.current_md5
+            ):
                 return {"ok": True, "phase": phase, "play": True, "resume": True}
             saved = self._pomo_resume.get(playlist_uid)
             if saved:
@@ -284,6 +300,14 @@ class PomodoroApiMixin:
                     _milliseconds(saved.get("position_ms")),
                     autoplay=True,
                 )
+                if (
+                    self._pomo_session.playlist_uid != playlist_uid
+                    or not self._pomo_session.current_md5
+                ):
+                    # 歌单在番茄钟进行中被删掉或变成循环引用：restore 已经清空状态，
+                    # 不能再把它当成还在播放。
+                    self._pomo_playlist_uid = None
+                    return {"ok": True, "phase": phase, "play": False, "reason": "missing"}
                 self._pomo_playlist_uid = playlist_uid
                 command = self._command_payload(self._pomo_session.command)
                 if command is not None and self._pomo_session.current_md5 == saved.get("md5"):
@@ -296,6 +320,8 @@ class PomodoroApiMixin:
                     "command": command,
                 }
             if not self._pomo_session.load_playlist(playlist_uid, autoplay=True):
+                self._pomo_session.clear()
+                self._pomo_playlist_uid = None
                 return {"ok": True, "phase": phase, "play": False, "reason": "missing"}
             self._pomo_playlist_uid = playlist_uid
             return {
@@ -502,15 +528,17 @@ class PomodoroApiMixin:
             return {"ok": True}
 
     def pomodoro_set_volumes(
-        self, music: object = 0.5, environment: object = 0.35
+        self,
+        music: object = VOLUME_DEFAULT["music"],
+        environment: object = VOLUME_DEFAULT["environment"],
     ) -> dict[str, Any]:
         with self._lock:
             try:
                 self.pomodoro.set_preferences(
                     {
-                        "music_volume": float(music) if isinstance(music, (int, float)) else 0.5,
-                        "environment_volume": (
-                            float(environment) if isinstance(environment, (int, float)) else 0.35
+                        "music_volume": _number(music, VOLUME_DEFAULT["music"]),
+                        "environment_volume": _number(
+                            environment, VOLUME_DEFAULT["environment"]
                         ),
                     }
                 )
@@ -519,11 +547,11 @@ class PomodoroApiMixin:
                 return {"ok": False}
             return {"ok": True}
 
-    def pomodoro_set_hud_scale(self, value: object = 1.0) -> dict[str, Any]:
+    def pomodoro_set_hud_scale(self, value: object = HUD_SCALE_DEFAULT) -> dict[str, Any]:
         with self._lock:
             try:
                 self.pomodoro.set_preferences(
-                    {"hud_scale": float(value) if isinstance(value, (int, float)) else 1.0}
+                    {"hud_scale": _number(value, HUD_SCALE_DEFAULT)}
                 )
             except Exception:
                 logger.exception("保存番茄钟计时器比例失败")

@@ -813,3 +813,26 @@ def test_completed_run_is_not_recorded_twice(player):
     player.pomodoro_finish(item.uid, 0, 25 * 60_000, 0)
 
     assert player.pomo_sessions.entries() == []
+
+
+def test_update_pomodoro_asset_rejects_non_dict(manager):
+    assert manager.update_pomodoro_asset("background", "x" * 32, None) == {"ok": False}
+
+
+def test_pomodoro_phase_restore_missing_playlist_falls_back(player):
+    """续播点的歌单已经不存在：restore 失败后不能还声称在播放。"""
+    item = player.pomodoro.create_item("晨间")
+    player.pomodoro.update_item(
+        item.uid, {"focus": {"playlist": UID}, "rest": {"playlist": UID}}
+    )
+    assert player.pomodoro_start(item.uid)["ok"] is True
+    first = player.pomodoro_phase(0)
+    md5 = first["command"]["md5"]
+    player.pomodoro_leave_phase({"md5": md5, "position_ms": 1000, "played_ms": 1000}, False)
+
+    player.playlists.items.pop(UID, None)
+    result = player.pomodoro_phase(1)
+
+    assert result["ok"] is True
+    assert result["play"] is False
+    assert result["reason"] == "missing"

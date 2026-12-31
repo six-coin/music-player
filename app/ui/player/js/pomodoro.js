@@ -301,7 +301,10 @@ function pomodoroTick() {
   pomo.remaining = Math.max(0, remaining);
   updatePomodoroHud(pomo.remaining);
 
-  const delta = Math.min(Math.max(0, now - pomo.lastTick), 2000);
+  // 按 deadline 计有效增量：系统休眠 / 挂起后唤醒时，deadline 已过，
+  // 这段时间要按「到点为止」补记，不能只按一两次 tick 的上限记几秒。
+  const elapsedUntil = Math.min(now, pomo.deadline);
+  const delta = Math.max(0, elapsedUntil - pomo.lastTick);
   pomo.lastTick = now;
   if (pomo.phase === "focus") {
     pomo.focusCarry += delta;
@@ -451,6 +454,8 @@ function pomodoroPlaybackPosition() {
 function applyPhaseResult(result, fade) {
   pomo.musicActive = !!result.play;
   if (!result.play) {
+    pomo.trackMd5 = null;
+    pomo.playedMs = 0;
     setPomodoroNowPlaying("");
     fadeOutAndPause(pomoAudio());
     return;
@@ -476,6 +481,8 @@ function applyPomodoroCommand(command, fadeMs) {
   const music = pomoAudio();
   const fade = fadeMs === undefined ? 800 : fadeMs;
   if (!command || command.kind === "stop" || !command.url) {
+    pomo.trackMd5 = null;
+    pomo.playedMs = 0;
     setPomodoroNowPlaying("");
     fadeOutAndPause(music);
     return;
@@ -1046,6 +1053,9 @@ function leavePomodoroStage(data) {
   pomo.completed = false;
   pomo.plan = null;
   pomo.uid = null;
+  pomo.trackMd5 = null;
+  pomo.musicActive = false;
+  pomo.playedMs = 0;
   pomo.pendingAfterRing = null;
   // 淡出期间计时层还盖在窗口上，露出的是底下的播放器：等它透明了再真正收起，
   // 否则会先闪一下主界面再被盖住。

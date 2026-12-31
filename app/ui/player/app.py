@@ -44,7 +44,9 @@ def main() -> None:
     warnings = bootstrap.prepare()
     if bootstrap.is_first_run():
         # 第一次运行还没有配置：先把管理器拉起来做初始设置。
-        bootstrap.launch_manager("player")
+        if not bootstrap.launch_manager("player"):
+            bootstrap.sync_language()
+            bootstrap.info(i18n.t("firstrun.launch_failed"))
         return
 
     log_file = logging_setup.setup("player")
