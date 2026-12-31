@@ -937,7 +937,7 @@ input[type="checkbox"]:disabled {
   height: 10px;
 }
 
-/* 小型下拉的菜单和控件左对齐，宽度至少和控件一致，选项长了再自然撑开。 */
+/* 小型下拉的菜单由脚本按控件右边缘对齐定位，这里只保证最小宽度。 */
 .select.small .select-menu {
   right: auto;
   left: 0;

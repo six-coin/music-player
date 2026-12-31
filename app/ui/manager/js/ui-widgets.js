@@ -37,12 +37,16 @@ export function placeSelectMenu(select) {
   const rect = select.getBoundingClientRect();
   menu.style.position = "fixed";
   menu.style.right = "auto";
-  menu.style.left = rect.left + "px";
+  menu.style.left = "0px";
   menu.style.minWidth = rect.width + "px";
   menu.style.width = "auto";
-  // 菜单比控件宽时可能顶到窗口右边，量完宽度再往里收。
+  // 祖先元素带动画时（例如分区切换的 view-in），fixed 的包含块会变成那个
+  // 祖先：先量出 left=0 时的实际视口坐标作为原点，再换算目标位置。
+  const originX = menu.getBoundingClientRect().left;
+  // 菜单右边缘与控件右边缘对齐（比控件宽时向左展开），再夹进视口。
   const width = menu.offsetWidth;
-  menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
+  const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+  menu.style.left = left - originX + "px";
   const height = menu.offsetHeight;
   let top = rect.bottom + 6;
   if (top + height > window.innerHeight - 8 && rect.top - height - 6 > 8) {
