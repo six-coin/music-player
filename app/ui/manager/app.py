@@ -161,7 +161,9 @@ def _run() -> ManagerApi | None:
 
     window = webview.create_window(
         i18n.t("manager.title"),
-        str(paths.UI_MANAGER_DIR / "index.html"),
+        # 用 file:// 直接加载：pywebview 的本地 HTTP 服务以页面所在目录为根，
+        # 父目录的 ../shared.js 会被当成站点根路径下的文件而 404。
+        (paths.UI_MANAGER_DIR / "index.html").as_uri(),
         js_api=api,
         width=width,
         height=height,
