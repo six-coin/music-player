@@ -13,11 +13,12 @@ from app.core.importer import file_md5
 from app.core.library import Library
 from app.core.playlists import PlaylistStore
 from app.core.stats import StatsStore
+from app.core.totals import TotalStore
 from app.errors import ActionError
 from app.models import Filter, Music
 from app.system import recycle
 
-PARAMS = Params(window=100, min_plays=10, base=0.95, skip_seconds=30)
+PARAMS = Params(window=100, min_plays=10, base=0.95, skip_percent=70)
 
 
 @pytest.fixture(autouse=True)
@@ -42,6 +43,59 @@ def seed(tmp_path):
     playlists.load()
     stats = StatsStore(tmp_path / "stats")
     return library, playlists, stats
+
+
+def test_delete_rolls_back_stats_and_totals_on_failure(tmp_path, monkeypatch):
+    library, playlists, stats = seed(tmp_path)
+    paths.MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+    first, second = "a" * 32, "b" * 32
+    for md5 in (first, second):
+        library.upsert_music(make_music(md5))
+        paths.music_path(md5, "mp3").write_bytes(b"fake")
+    default = playlists.default()
+    for md5 in (first, second):
+        stats.record(default.uid, md5, True, 100)
+    totals = TotalStore(tmp_path / "totals.json")
+    totals.add(first)
+    totals.add(second)
+
+    original = stats.drop
+    calls = {"n": 0}
+
+    def flaky_drop(uid, md5):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("disk full")
+        return original(uid, md5)
+
+    monkeypatch.setattr(stats, "drop", flaky_drop)
+    with pytest.raises(ActionError):
+        source.delete_musics([first, second], library, playlists, stats, totals)
+
+    assert set(library.musics) == {first, second}
+    assert set(stats.load(default.uid)) == {first, second}
+    assert totals.get(first) == 1 and totals.get(second) == 1
+    assert paths.music_path(first, "mp3").exists()
+    assert paths.music_path(second, "mp3").exists()
+
+
+def test_delete_musics_removes_stats_and_totals(tmp_path):
+    library, playlists, stats = seed(tmp_path)
+    paths.MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+    song = "a" * 32
+    library.upsert_music(make_music(song))
+    paths.music_path(song, "mp3").write_bytes(b"fake")
+    default = playlists.default()
+    stats.record(default.uid, song, True, 100)
+    totals = TotalStore(tmp_path / "totals.json")
+    totals.add(song)
+
+    report = source.delete_musics([song], library, playlists, stats, totals)
+
+    assert report.removed == 1
+    assert song not in library.musics
+    assert song not in stats.load(default.uid)
+    assert totals.get(song) == 0
 
 
 def test_replace_source_migrates_library_playlists_and_stats(tmp_path):

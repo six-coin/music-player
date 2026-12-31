@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 from pathlib import Path
 
 import pytest
 
 from app import paths
+from app.core.stats import SongStats
 from app.settings import defaults
 from app.ui.player.api import PlayerApi
 
@@ -46,7 +48,7 @@ def write_config(
             "authors": [],
             "tags": [],
             "ext": "mp3",
-            "duration_ms": 1000,
+            "duration_ms": 100_000,
         }
         for char in chars
     ]
@@ -358,7 +360,7 @@ def test_natural_end_counts_a_total_play(api, tmp_path):
 
 
 def test_short_skip_does_not_count_a_total_play(api, tmp_path):
-    """阈值 30 秒：10 秒就切走，自适应记一次跳过，总播放不动。"""
+    """默认阈值 70%：100 秒的歌播了 10 秒就切走，自适应记一次跳过，总播放不动。"""
     api.select_playlist(UID)
     api.next_track(md5("a"), 10_000)
 
@@ -366,8 +368,9 @@ def test_short_skip_does_not_count_a_total_play(api, tmp_path):
 
 
 def test_skip_after_the_playlist_threshold_counts(api, tmp_path):
+    """播放到 70% 就切走也算一次总播放。"""
     api.select_playlist(UID)
-    api.next_track(md5("a"), 31_000)
+    api.next_track(md5("a"), 70_000)
 
     assert total_of(tmp_path, "a") == 1
 
@@ -399,12 +402,12 @@ def test_total_plays_ignore_the_debug_switch(tmp_path):
 
 
 def test_playlist_threshold_applies_in_the_playlist(tmp_path):
-    """歌单自己写了 60 秒阈值：31 秒切走还不算播过。"""
-    write_config(tmp_path, playlist_adaptation={"skip_seconds": 60})
+    """歌单自己把阈值设成 90%：100 秒的歌播 71 秒切走还不算播过。"""
+    write_config(tmp_path, playlist_adaptation={"skip_percent": 90})
     player = PlayerApi(config_dir=tmp_path)
     try:
         player.select_playlist(UID)
-        player.next_track(md5("a"), 31_000)
+        player.next_track(md5("a"), 71_000)
     finally:
         player.close()
 
@@ -412,13 +415,13 @@ def test_playlist_threshold_applies_in_the_playlist(tmp_path):
 
 
 def test_total_plays_use_the_global_threshold_in_repeat_one(tmp_path):
-    """单曲循环不看歌单的 60 秒：按全局的 30 秒算，31 秒就是一次。"""
-    write_config(tmp_path, playlist_adaptation={"skip_seconds": 60})
+    """单曲循环不看歌单的 90%：按全局的 70% 算，71 秒就是一次。"""
+    write_config(tmp_path, playlist_adaptation={"skip_percent": 90})
     player = PlayerApi(config_dir=tmp_path)
     try:
         player.select_playlist(UID)
         player.set_mode("repeat_one")
-        player.next_track(md5("a"), 31_000)
+        player.next_track(md5("a"), 71_000)
     finally:
         player.close()
 
@@ -500,3 +503,79 @@ def test_hidden_playlist_is_not_shown_or_selectable(api):
 
     api.playlists.set_hidden_in_player(SOURCE_UID, True)
     assert api.select_playlist(SOURCE_UID)["playlist_uid"] is None
+
+
+def test_select_playlist_clears_failed_tracks(api):
+    other = api.playlists.create("别的", "manual")
+    other.entries = [md5("b")]
+    api.playlists.save()
+    api.select_playlist(UID)
+    api.track_failed(md5("a"), "play")
+    assert api._available(md5("a")) is False
+
+    api.select_playlist(other.uid)
+    api.select_playlist(UID)
+
+    assert api._available(md5("a")) is True
+
+
+def test_pin_loop_without_playlist_still_counts_total_play(tmp_path):
+    write_config(tmp_path)
+    player = PlayerApi(config_dir=tmp_path)
+    try:
+        assert player.pick_loop_song(md5("a"))["track"]["md5"] == md5("a")
+        player.track_ended(md5("a"), 900)
+    finally:
+        player.close()
+
+    assert total_of(tmp_path, "a") == 1
+
+
+def test_pin_loop_without_playlist_uses_global_percent_for_manual_skip(tmp_path):
+    write_config(tmp_path)
+    player = PlayerApi(config_dir=tmp_path)
+    try:
+        player.pick_loop_song(md5("a"))
+        player.next_track(md5("a"), 70_000)
+    finally:
+        player.close()
+
+    assert total_of(tmp_path, "a") == 1
+
+
+def test_pin_loop_outside_playlist_does_not_write_playlist_stats(tmp_path):
+    write_config(tmp_path, extra=("e",))
+    player = PlayerApi(config_dir=tmp_path)
+    try:
+        player.select_playlist(UID)
+        player.pick_loop_song(md5("e"))
+        player.track_ended(md5("e"), 900)
+    finally:
+        player.close()
+
+    assert total_of(tmp_path, "e") == 1
+    assert not (tmp_path / "stats" / f"{UID}.json").exists()
+
+
+def test_player_reloads_stats_changed_by_another_process(tmp_path):
+    write_config(tmp_path)
+    player = PlayerApi(config_dir=tmp_path)
+    try:
+        player._rng = random.Random(1)  # 第一个随机数 0.134 < 0.95
+        player.select_playlist(UID)
+        # 另一个播放器 / simple 在播放器停在当前歌单期间写入了记录。
+        player.stats.save(UID, {md5("b"): SongStats(records="1" * 100)})
+
+        data = player.next_track(md5("a"), 1000)
+
+        assert data["track"]["md5"] == md5("c")
+        assert player.stats.load(UID)[md5("b")].auto_skipped == 1
+    finally:
+        player.close()
+
+
+def test_in_memory_full_plays_stays_in_sync(api):
+    api.select_playlist(UID)
+    api.track_ended(md5("a"), 900)
+
+    assert api._records[md5("a")].full_plays == 1

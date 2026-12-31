@@ -175,13 +175,13 @@ class SimpleEnv:
         self.screen = FakeScreen()
         self.rng = random.Random(7)
         self.songs: list[str] = []
-        self.params = Params(window=100, min_plays=10, base=0.95, skip_seconds=30)
+        self.params = Params(window=100, min_plays=10, base=0.95, skip_percent=70)
 
-    def add(self, char: str, title: str | None = None) -> str:
+    def add(self, char: str, title: str | None = None, duration_ms: int = 1000) -> str:
         """往库里加一首歌，并在磁盘上放一个占位音频。"""
         md5 = char * 32
         self.library.musics[md5] = Music(
-            md5=md5, names=[title or f"Song {char}"], ext="mp3", duration_ms=1000
+            md5=md5, names=[title or f"Song {char}"], ext="mp3", duration_ms=duration_ms
         )
         path = paths.music_path(md5, "mp3")
         path.parent.mkdir(parents=True, exist_ok=True)

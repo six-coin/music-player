@@ -98,6 +98,24 @@ def test_filter_by_author(tmp_path, music_factory):
     assert store.resolve(playlist.uid, library).md5s == ["a" * 32]
 
 
+def test_possible_md5s_ignores_weighted_random_draw(tmp_path, music_factory, monkeypatch):
+    """权重不足 1 的歌即使这一轮没抽中，也仍在「可能出现的歌曲」里。"""
+    import random
+
+    library = build_library(tmp_path, music_factory)
+    store = PlaylistStore(tmp_path / "playlists.json")
+    store.load()
+    playlist = store.create("权重", "weighted")
+    playlist.filters = [
+        Filter(target="all", weight=0.5),
+        Filter(target="music", values=["b" * 32], weight=2.5),
+    ]
+    monkeypatch.setattr(random, "random", lambda: 0.99)
+    assert store.resolve(playlist.uid, library).md5s == ["b" * 32] * 3
+
+    assert store.possible_md5s(playlist.uid, library) == ["a" * 32, "b" * 32]
+
+
 def test_nested_playlist_is_resolved(tmp_path, music_factory):
     library = build_library(tmp_path, music_factory)
     store = PlaylistStore(tmp_path / "playlists.json")

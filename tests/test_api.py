@@ -19,6 +19,24 @@ def test_snapshot_has_expected_shape(tmp_path, music_factory):
     assert state["library"]["musics"][0]["title"] == "Song a"
 
 
+def test_dropped_paths_extracts_pywebview_full_paths():
+    from app.ui.manager.app import _dropped_paths
+
+    event = {
+        "dataTransfer": {
+            "files": [
+                {"name": "a.mp3", "pywebviewFullPath": "C:/Music/a.mp3"},
+                {"name": "b.m4a"},
+                {"name": "c.mp3", "pywebviewFullPath": ""},
+            ]
+        }
+    }
+
+    assert _dropped_paths(event) == ["C:/Music/a.mp3"]
+    assert _dropped_paths(None) == []
+    assert _dropped_paths({"dataTransfer": {"files": "x"}}) == []
+
+
 def test_invalid_section_is_ignored(tmp_path):
     api = ManagerApi(config_dir=tmp_path)
     api.select_section("songs")

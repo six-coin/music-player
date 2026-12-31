@@ -132,13 +132,17 @@ def test_playlist_requires_name_and_condition():
 
 
 def test_adaptation_clamps_and_keeps_none():
-    adaptation = Adaptation(enabled=True, window=2, min_plays=999, base=1.5, skip_seconds=1)
+    adaptation = Adaptation(enabled=True, window=2, min_plays=999, base=1.5, skip_percent=999)
     adaptation.normalize()
 
     assert adaptation.window == 10
     assert adaptation.min_plays == 10
     assert adaptation.base == 0.99
-    assert adaptation.skip_seconds == 5
+    assert adaptation.skip_percent == 100
+
+    low = Adaptation(skip_percent=0)
+    low.normalize()
+    assert low.skip_percent == 1
 
     untouched = Adaptation()
     untouched.normalize()

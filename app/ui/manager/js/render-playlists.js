@@ -206,8 +206,10 @@ function adaptationCard(playlist) {
   };
   const globalText = function (key, unit) {
     const value = key === "base" ? Math.round((defaults[key] || 0) * 100) : defaults[key];
-    // 百分比紧贴数字（「全局 95%」），次数与秒数则留一个空格。
-    if (key === "base") return T("adaptation.global_percent", { value: value });
+    // 百分比紧贴数字（「全局 95%」），次数则留一个空格。
+    if (key === "base" || key === "skip_percent") {
+      return T("adaptation.global_percent", { value: value });
+    }
     return unit
       ? T("adaptation.global_unit", { value: value, unit: unit })
       : T("adaptation.global", { value: value });
@@ -253,14 +255,14 @@ function adaptationCard(playlist) {
       { min: 1, max: 99 }
     ) +
     adaptRow(
-      "skip_seconds",
-      T("adaptation.skip_seconds"),
-      globalText("skip_seconds", T("adaptation.seconds")),
-      T("adaptation.seconds"),
-      adapt.skip_seconds,
-      defaults.skip_seconds,
-      overridden("skip_seconds"),
-      { min: 5, max: 300 }
+      "skip_percent",
+      T("adaptation.skip_percent"),
+      globalText("skip_percent", T("adaptation.percent")),
+      T("adaptation.percent"),
+      adapt.skip_percent,
+      defaults.skip_percent,
+      overridden("skip_percent"),
+      { min: 1, max: 100 }
     ) +
     "</section>"
   );

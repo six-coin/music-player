@@ -103,6 +103,7 @@ class Session:
         self._songs = list(songs)
         self._warning = warning
         self._records: dict[str, SongStats] = {}
+        self._records_sig: tuple[int, int] | None = None
         self._last_sounded: str | None = None
 
     def run(self) -> int:
@@ -111,6 +112,8 @@ class Session:
             queue = build_round(self._songs, self._order, self._deps.rng, self._last_sounded)
             total = len(queue)
             for index, md5 in enumerate(queue, 1):
+                # 每首歌判定前都看一眼磁盘：别的播放器写入或管理器清空后要立刻生效。
+                self._reload_records()
                 if self._auto_skip(md5):
                     continue
                 outcome, seconds = self._play(md5, index, total)
@@ -200,15 +203,26 @@ class Session:
         """调试状态下一律不判也不记：manager 里随时可以关掉。"""
         return self._adaptation_on and not self._deps.debug()
 
+    def _stats_signature(self) -> tuple[int, int] | None:
+        try:
+            stat = self._deps.stats.path_for(self._uid).stat()
+        except OSError:
+            return None
+        return stat.st_mtime_ns, stat.st_size
+
     def _reload_records(self) -> None:
-        """每轮开始读一次统计：player 同时开着时也能看到它写下的记录。"""
+        """按文件签名缓存：没变就不读，变了（外部写入/清空）立刻重读。"""
         if not self._adaptation_active():
+            return
+        signature = self._stats_signature()
+        if signature == self._records_sig:
             return
         try:
             self._records = self._deps.stats.load(self._uid)
         except AppError as error:
             logger.error("读取统计失败，本轮按没有记录处理：%s", error)
             self._records = {}
+        self._records_sig = signature
 
     def _records_for(self, md5: str) -> str:
         entry = self._records.get(md5)
@@ -224,13 +238,23 @@ class Session:
             self._deps.stats.mark_auto_skipped(self._uid, md5)
         except Exception:  # 统计写不进去也要继续播（见 plan_simple §6）
             logger.exception("记录自动跳过失败：%s", md5)
+            return True
+        entry = self._records.setdefault(md5, SongStats())
+        entry.auto_skipped += 1
+        entry.last_played_at = int(time.time())
+        self._records_sig = self._stats_signature()
         return True
 
     def _remember(self, md5: str, outcome: Outcome, seconds: float) -> None:
         if outcome is Outcome.PLAYED:
             skipped = False
         elif outcome is Outcome.SKIPPED:
-            skipped = seconds < self._params.skip_seconds
+            music = self._deps.library.find_music(md5)
+            duration_ms = music.duration_ms if music is not None else 0
+            played_ms = max(0, int(round(seconds * 1000)))
+            skipped = not adaptation.is_full_play(
+                played_ms, duration_ms, self._params.skip_percent, natural=False
+            )
         else:
             return
         # 总播放次数先记：它不看自适应开关，也不看调试状态。
@@ -242,7 +266,7 @@ class Session:
         self._record(md5, skipped=skipped)
 
     def _count_total(self, md5: str) -> None:
-        """simple 只播默认歌单，阈值就是这份配置里的跳过阈值。"""
+        """simple 只播默认歌单，阈值就是这份配置里的跳过判定百分比。"""
         totals = self._deps.totals
         if totals is None or not self._deps.record_totals():
             return
@@ -259,7 +283,11 @@ class Session:
             return
         entry = self._records.get(md5) or SongStats()
         entry.records = adaptation.push(entry.records, skipped, self._params.window)
+        entry.last_played_at = int(time.time())
+        if not skipped:
+            entry.full_plays += 1
         self._records[md5] = entry
+        self._records_sig = self._stats_signature()
 
 
 # ---------- 启动 ----------
@@ -329,7 +357,7 @@ def _run(log_file: Path) -> int:
         return 1
 
     order = str(settings.get("simple", "order", default="shuffle"))
-    params = adaptation.params_from_dict(settings.get("common", "adaptation", default={}))
+    params = _session_params(playlist, settings)
     warning = i18n.t("simple.settings_warning") if warnings else ""
     skip_key, quit_key = _bind_keys(settings)
 
@@ -376,6 +404,12 @@ def _run(log_file: Path) -> int:
         player.close()
         screen.clear()
         logger.info("simple 退出，日志：%s", log_file)
+
+
+def _session_params(playlist: Playlist, settings: SettingsStore) -> Params:
+    """全局默认值叠加默认歌单自己的覆盖：simple 按默认歌单的配置判定与记录。"""
+    defaults = adaptation.params_from_dict(settings.get("common", "adaptation", default={}))
+    return adaptation.effective(playlist.adaptation, defaults)
 
 
 def _bind_keys(settings: SettingsStore) -> tuple[str, str]:

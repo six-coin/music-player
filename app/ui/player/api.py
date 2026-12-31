@@ -78,6 +78,7 @@ class PlayerApi(PomodoroApiMixin):
         self._rng = random.Random()
         self._records: dict[str, SongStats] = {}
         self._records_uid = ""
+        self._records_sig: tuple[int, int] | None = None
         self._failed: set[str] = set()
         self._counts: dict[str, int] = {}
         self._queue_visible = True
@@ -227,7 +228,14 @@ class PlayerApi(PomodoroApiMixin):
     def list_songs(self, query: object = "") -> dict[str, Any]:
         with self._lock:
             text = query.strip().casefold() if isinstance(query, str) else ""
-            in_playlist = set(self.session.order)
+            # 权重歌单当前这一轮可能没抽中某些歌，判断「在不在歌单里」要看全部
+            # 可能出现的歌曲（权重 > 0），不能拿某一轮的随机结果当全集。
+            try:
+                in_playlist = set(
+                    self.playlists.possible_md5s(self.session.playlist_uid, self.library)
+                )
+            except AppError:
+                in_playlist = set(self.session.order)
             items: list[dict[str, Any]] = []
             musics = sorted(self.library.musics.values(), key=lambda item: item.title.casefold())
             for music in musics:
@@ -262,6 +270,9 @@ class PlayerApi(PomodoroApiMixin):
                 return self._snapshot()  # 点已选中的歌单不重置；没歌可播时允许重点重试
             self._records = {}
             self._records_uid = ""
+            self._records_sig = None
+            # 显式重新选歌单等于给这一轮一个干净的重试机会：之前失败过的歌不再直接判死。
+            self._failed.clear()
             self.session.load_playlist(uid, autoplay=True)
             self._after_change()
             return self._snapshot()
@@ -321,6 +332,7 @@ class PlayerApi(PomodoroApiMixin):
         with self._lock:
             if not isinstance(md5, str):
                 return self._snapshot()
+            self._failed.discard(md5)
             if self.session.pick_loop_song(md5):
                 self._after_change()
             return self._snapshot()
@@ -535,6 +547,7 @@ class PlayerApi(PomodoroApiMixin):
         entry = self._records.setdefault(md5, SongStats())
         entry.auto_skipped += 1
         entry.last_played_at = int(time.time())
+        self._records_sig = self._stats_signature(playlist_uid)
 
     # ---------- 统计 ----------
 
@@ -567,28 +580,39 @@ class PlayerApi(PomodoroApiMixin):
         不能读 ``self.session``。
         """
         playlist = self.playlists.get(playlist_uid) if playlist_uid else None
+        params = self._params(playlist) if playlist is not None else self._defaults()
+        music = self.library.find_music(md5)
+        duration_ms = music.duration_ms if music is not None else 0
+        # 总播放次数先记：它不受歌单的自适应开关与调试状态影响，也不要求有歌单。
+        self._count_total(md5, played_ms, duration_ms, params, natural=natural, mode=mode)
         if playlist is None:
             return
-        params = self._params(playlist)
-        # 总播放次数先记：它不受歌单的自适应开关与调试状态影响。
-        self._count_total(md5, played_ms, params, natural=natural, mode=mode)
         if not playlist.adaptation.enabled or self.settings.debug_enabled():
             return
-        self._reload_records_for(playlist_uid or "")
-        skipped = False if natural else played_ms < params.skip_seconds * 1000
+        # 单曲循环选了一首不在当前歌单里的歌时，不把自适应记录写进这张歌单。
+        if mode == "repeat_one" and not self.playlists.contains(playlist.uid, md5, self.library):
+            return
+        self._reload_records_for(playlist.uid)
+        skipped = not adaptation.is_full_play(
+            played_ms, duration_ms, params.skip_percent, natural=natural
+        )
         try:
-            self.stats.record(playlist_uid or "", md5, skipped, params.window)
+            self.stats.record(playlist.uid, md5, skipped, params.window)
         except Exception:  # 统计是附加物，不能拦住播放
             logger.exception("统计写入失败：%s", md5)
             return
         entry = self._records.setdefault(md5, SongStats())
         entry.records = adaptation.push(entry.records, skipped, params.window)
         entry.last_played_at = int(time.time())
+        if not skipped:
+            entry.full_plays += 1
+        self._records_sig = self._stats_signature(playlist.uid)
 
     def _count_total(
         self,
         md5: str,
         played_ms: int,
+        duration_ms: int,
         params: adaptation.Params,
         *,
         natural: bool,
@@ -601,8 +625,8 @@ class PlayerApi(PomodoroApiMixin):
         """
         if not self.settings.record_total_plays_enabled():
             return
-        seconds = self._defaults().skip_seconds if mode == "repeat_one" else params.skip_seconds
-        if not adaptation.is_full_play(played_ms, seconds, natural=natural):
+        percent = self._defaults().skip_percent if mode == "repeat_one" else params.skip_percent
+        if not adaptation.is_full_play(played_ms, duration_ms, percent, natural=natural):
             return
         try:
             self.totals.add(md5)
@@ -612,18 +636,28 @@ class PlayerApi(PomodoroApiMixin):
     def _reload_records(self) -> None:
         self._reload_records_for(self.session.playlist_uid or "")
 
+    def _stats_signature(self, uid: str) -> tuple[int, int] | None:
+        try:
+            stat = self.stats.path_for(uid).stat()
+        except OSError:
+            return None
+        return stat.st_mtime_ns, stat.st_size
+
     def _reload_records_for(self, uid: str) -> None:
         if not uid:
             self._records = {}
             self._records_uid = ""
+            self._records_sig = None
             return
-        if uid == self._records_uid:
+        signature = self._stats_signature(uid)
+        if uid == self._records_uid and signature == self._records_sig:
             return
         try:
             self._records = self.stats.load(uid)
         except AppError:
             self._records = {}
         self._records_uid = uid
+        self._records_sig = signature
 
     def _defaults(self) -> adaptation.Params:
         return adaptation.params_from_dict(self.settings.get("common", "adaptation", default={}))

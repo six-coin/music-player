@@ -48,7 +48,7 @@
             "window": 100,
             "min_plays": 10,
             "base": 0.95,
-            "skip_seconds": 30
+            "skip_percent": 70
         }
     },
     "import": {
@@ -108,7 +108,7 @@
 | `adaptation.window`       | int   | `100`    | 10–1000，越界夹取；决定每首歌保留多少条记录                                                                                                    |
 | `adaptation.min_plays`    | int   | `10`     | 0–`window`，越界夹取；记录数不超过它时永不跳过                                                                                                 |
 | `adaptation.base`         | float | `0.95`   | 0.01–0.99，越界夹取；界面上是 1–99 的整数百分比，存的是比例；概率 = `min(base, 0.99) × 跳过比例`                                               |
-| `adaptation.skip_seconds` | int   | `30`     | 5–300，越界夹取；播放不足这个秒数就切歌记为跳过                                                                                                |
+| `adaptation.skip_percent` | int   | `70`     | 1–100，越界夹取；手动切歌时播放达到歌曲时长的这个百分比算播完，否则记为跳过；时长未知（`duration_ms <= 0`）时手动切歌按没播完处理 |
 
 `common` 的四项自适应是**全局默认值**。歌单可以在自己的 `adaptation` 里覆盖任意一项，`null` 表示继承。
 
@@ -312,7 +312,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
                 "window": null,
                 "min_plays": null,
                 "base": null,
-                "skip_seconds": null
+                "skip_percent": null
             },
             "hidden_in_player": false,
             "created_at": 1763000000,
@@ -334,7 +334,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
                 "window": 100,
                 "min_plays": 10,
                 "base": 0.95,
-                "skip_seconds": null
+                "skip_percent": null
             },
             "hidden_in_player": false,
             "created_at": 1763000000,
@@ -364,12 +364,12 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 | `source_uid`                | str \| null   | `null`   | 仅默认歌单使用：必须指向另一张非内置歌单；默认歌单的内容与类型完全沿用来源歌单。来源失效时加载会清空并记 warning |
 | `entries`                   | str[]         | `[]`     | 仅 `manual` 使用：歌曲 md5，去重保序；其他类型该字段被清空                                          |
 | `filters`                   | object[]      | `[]`     | `filter` / `weighted` 使用；其他类型该字段被清空                                                    |
-| `hidden_in_player`          | bool          | `false`  | 非默认歌单可用：为真时播放器的歌单列表不显示这个歌单；默认歌单忽略该字段                            |
+| `hidden_in_player`          | bool          | `false`  | 非默认歌单可用：为真时播放器的歌单列表不显示这个歌单，番茄钟的时段歌单下拉框也不列出它；默认歌单忽略该字段 |
 | `adaptation.enabled`        | bool          | `false`  | 该歌单的自适应开关                                                                                  |
 | `adaptation.window`         | int \| null   | `null`   | `null` 表示继承 `common.adaptation.window`                                                          |
 | `adaptation.min_plays`      | int \| null   | `null`   | 同上，继承 `common.adaptation.min_plays`                                                            |
 | `adaptation.base`           | float \| null | `null`   | 同上                                                                                                |
-| `adaptation.skip_seconds`   | int \| null   | `null`   | 同上                                                                                                |
+| `adaptation.skip_percent`   | int \| null   | `null`   | 同上                                                                                                |
 | `created_at` / `updated_at` | int           | `0`      | 秒；任何字段变更都刷新 `updated_at`                                                                 |
 
 ### 3.3 条件
@@ -413,13 +413,13 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 | `songs[].records`        | str    | `""` | 只保留 `0` / `1`，其它字符被丢弃；`1` = 阈值内被跳过，`0` = 未跳过；从左到右由旧到新 |
 | `songs[].auto_skipped`   | int    | `0`  | 自动跳过次数，只用于展示，不参与判定                                                 |
 | `songs[].last_played_at` | int    | `0`  | 秒                                                                                   |
-| `songs[].full_plays`     | int    | `0`  | 完整播放次数：播放达到 `skip_seconds` 且没被切走的那几次，只用于展示，不参与判定     |
+| `songs[].full_plays`     | int    | `0`  | 完整播放次数：播放达到 `skip_percent` 百分比（或自然播完）且没被切走的那几次，只用于展示，不参与判定 |
 
 - 新记录追加在末尾；长度超过该歌单的 `window` 时从头部截断。
 - 一个歌单一份文件：写入量小、互不阻塞、损坏只影响一个歌单。
 - 歌单关闭自适应时**一个字节都不写**（`full_plays` 也随记录一起停写）。
 - 换源时键从旧 md5 搬到新 md5；新键已存在则按时间先后合并后截断，`full_plays` 相加。
-- 番茄钟里一首歌只在三种时机结算：「下一首」、自然播完、这张歌单的最后一段结束。最后一段结束时那一首被结束截断，播放达到该歌单的 `skip_seconds` 才算一遍，不够就一条都不写；不是这张歌单的最后一段则什么都不写，留给下一段接着放（见 6 节的段末结算）。
+- 番茄钟里一首歌只在三种时机结算：「下一首」、自然播完、这张歌单的最后一段结束。最后一段结束时那一首被结束截断，播放达到该歌单的 `skip_percent` 百分比才算一遍，不够就一条都不写；不是这张歌单的最后一段则什么都不写，留给下一段接着放（见 6 节的段末结算）。
 - 歌曲级总播放次数不在这份文件里：它是全库一份，见第 5 节。
 
 ## 5. `<数据目录>/totals.json`
@@ -441,7 +441,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 这是**歌曲级**的总播放次数：全库一份，不按歌单分，也不跟着自适应清空。
 
 - 只受设置里 `common.record_total_plays` 一个开关控制；歌单的自适应开关与调试状态都不影响它。
-- 计数标准由「当时正在播放的环境」决定：在歌单里播用那个歌单的 `skip_seconds`，单曲循环用全局 `common.adaptation.skip_seconds`。自然播完永远算一次，手动切歌要看播放秒数够不够阈值；番茄钟里被段末截断的最后一首同样看够不够阈值。
+- 计数标准由「当时正在播放的环境」决定：在歌单里播用那个歌单的 `skip_percent`，单曲循环用全局 `common.adaptation.skip_percent`。自然播完永远算一次，手动切歌要看播放时长占整首歌的百分比够不够阈值；番茄钟里被段末截断的最后一首同样看够不够阈值。
 - 写盘走「取锁 → 读 → 改 → 原子替换」，与自适应统计各用一把锁，互不阻塞。
 - 删歌时删掉对应的键；换源时键从旧 md5 搬到新 md5，新键已存在就相加。
 - 文件读不出来时按「没有记录」处理并记日志，不阻断播放。
@@ -574,7 +574,7 @@ simple 没有音量设置：程序不替用户设音量，VLC 用自己记住的
 
 **统计只存累计值**（总 / 专注 / 休息秒数、完成次数、最近使用时间）；逐条历史在 `pomodoro-sessions.json` 里（第 7 节）。删番茄钟会删掉它的单项统计，`stats.total` 不动，播放记录也不动——记录里的 uid 找不到条目时，界面直接显示 uid。
 
-**段末的最后一首按段结算**：换段时先看这张歌单后面还有没有段。有，就一首都不记，只记住停在哪、已经放了多少，下一段接着放它时计时器从已放的时长继续；没有（这张歌单的最后一段，或者整轮到此为止），它就被结束截断，播放达到该歌单的 `skip_seconds` 才算一遍，不够就什么都不记。「下一首」与自然播完照常结算。
+**段末的最后一首按段结算**：换段时先看这张歌单后面还有没有段。有，就一首都不记，只记住停在哪、已经放了多少，下一段接着放它时计时器从已放的时长继续；没有（这张歌单的最后一段，或者整轮到此为止），它就被结束截断，播放达到该歌单的 `skip_percent` 百分比才算一遍，不够就什么都不记。「下一首」与自然播完照常结算。
 
 **并发写入**：manager 改配置与 player 每 10 秒记时长会同时写这份文件，所以每次修改都在 `msvcrt` 文件锁内重新读盘、合并、再原子替换；启动时用 `load_locked()` 避免两个进程各自生成一套默认时长模式。
 

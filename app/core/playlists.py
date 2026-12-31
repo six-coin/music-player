@@ -333,6 +333,33 @@ class PlaylistStore:
             return source is not None and self.is_weighted(source.uid)
         return False
 
+    def possible_md5s(self, uid: str, library: Library) -> list[str]:
+        """歌单里可能出现的全部歌曲，不掷骰子。
+
+        权重歌单的 :meth:`resolve` 每次都会按权重随机生成一份允许重复的列表，
+        权重不足 1 的歌可能这一轮没被抽中；判断「某首歌在不在这个歌单里」、
+        列出统计行时不能用那份随机结果，而应该看全部权重为正的歌曲。
+        非权重歌单直接解析后去重。
+        """
+        playlist = self.items.get(uid)
+        if playlist is None:
+            raise DataError(f"歌单不存在：{uid}")
+        if self.is_weighted(uid):
+            weights = self.weights(uid, library)
+            return sorted(
+                md5 for md5, weight in weights.items() if weight > 0 and md5 in library.musics
+            )
+        return list(dict.fromkeys(self.resolve(uid, library).md5s))
+
+    def contains(self, uid: str, md5: str, library: Library) -> bool:
+        """某首歌是否属于这个歌单；权重歌单按权重 > 0 判断，不受随机结果影响。"""
+        playlist = self.items.get(uid)
+        if playlist is None or md5 not in library.musics:
+            return False
+        if self.is_weighted(uid):
+            return self.weights(uid, library).get(md5, 0) > 0
+        return md5 in self.resolve(uid, library).as_set()
+
     def _resolve_set(self, uid: str, library: Library, stack: tuple[str, ...]) -> set[str]:
         playlist = self.items.get(uid)
         if playlist is None:

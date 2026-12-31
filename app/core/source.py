@@ -189,6 +189,24 @@ def apply_replacement(
     )
 
 
+def _snapshot_file(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _restore_file(path: Path, payload: bytes | None) -> None:
+    try:
+        if payload is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(payload)
+    except OSError:
+        logger.exception("回滚文件失败：%s", path)
+
+
 def delete_musics(
     md5s: list[str],
     library: Library,
@@ -201,11 +219,27 @@ def delete_musics(
     playlist_backup = playlists.to_payload()
     changed_playlists: set[str] = set()
 
+    targets: list[tuple[str, object]] = []
+    for md5 in md5s:
+        music = library.musics.get(md5)
+        if music is not None:
+            targets.append((md5, music))
+    if not targets:
+        return report
+
+    # 统计与总播放也一起纳入回滚：任何一步失败都恢复到删除前的完整状态。
     try:
-        for md5 in md5s:
-            music = library.musics.pop(md5, None)
-            if music is None:
-                continue
+        stats_backups = {
+            playlist.uid: _snapshot_file(stats.path_for(playlist.uid))
+            for playlist in playlists.all()
+        }
+        totals_backup = _snapshot_file(totals.path) if totals is not None else None
+    except OSError as error:
+        raise ActionError(f"删除失败：{error}") from error
+
+    try:
+        for md5, _music in targets:
+            library.musics.pop(md5, None)
             report.removed += 1
             changed_playlists.update(playlists.drop_song(md5))
             for playlist in playlists.all():
@@ -213,13 +247,15 @@ def delete_musics(
                     report.stats += 1
             if totals is not None:
                 totals.drop(md5)
-            if recycle.recycle_as(paths.music_path(md5, music.ext), sanitize_filename(music.title)):
-                report.recycled += 1
         library.save()
         playlists.save()
     except Exception as error:
         library.restore(library_backup)
         playlists.restore(playlist_backup)
+        for uid, payload in stats_backups.items():
+            _restore_file(stats.path_for(uid), payload)
+        if totals is not None:
+            _restore_file(totals.path, totals_backup)
         try:
             library.save()
             playlists.save()
@@ -228,4 +264,11 @@ def delete_musics(
         raise ActionError(f"删除失败：{error}") from error
 
     report.playlists = len(changed_playlists)
+    # 数据全部落盘成功后再送回收站：回收站里的文件无法参与内存回滚。
+    for md5, music in targets:
+        try:
+            if recycle.recycle_as(paths.music_path(md5, music.ext), sanitize_filename(music.title)):
+                report.recycled += 1
+        except Exception:
+            logger.exception("送回收站失败：%s", md5)
     return report

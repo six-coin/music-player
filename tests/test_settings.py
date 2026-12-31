@@ -41,6 +41,32 @@ def test_values_are_clamped(tmp_path):
     assert store.data["player"]["volume"] == 1.0
 
 
+def test_broken_adaptation_falls_back_to_defaults(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"common": {"adaptation": ["not", "an", "object"]}}), encoding="utf-8"
+    )
+    store = SettingsStore(path)
+
+    assert store.load() == []
+    assert store.data["common"]["adaptation"] == {
+        "window": 100,
+        "min_plays": 10,
+        "base": 0.95,
+        "skip_percent": 70,
+    }
+
+    path.write_text(
+        json.dumps({"common": {"adaptation": {"window": "100", "min_plays": True, "base": "x"}}}),
+        encoding="utf-8",
+    )
+    store.load()
+    assert store.data["common"]["adaptation"]["window"] == 100
+    assert store.data["common"]["adaptation"]["min_plays"] == 10
+    assert store.data["common"]["adaptation"]["base"] == 0.95
+    assert store.data["common"]["adaptation"]["skip_percent"] == 70
+
+
 def test_unknown_keys_survive_roundtrip(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"custom": {"note": "keep me"}}), encoding="utf-8")

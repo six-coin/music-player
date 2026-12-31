@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from app.models import (
     BASE_MAX,
     BASE_MIN,
-    SKIP_SECONDS_MAX,
-    SKIP_SECONDS_MIN,
+    SKIP_PERCENT_MAX,
+    SKIP_PERCENT_MIN,
     WINDOW_MAX,
     WINDOW_MIN,
     Adaptation,
@@ -22,7 +22,7 @@ from app.models import (
 DEFAULT_WINDOW = 100
 DEFAULT_MIN_PLAYS = 10
 DEFAULT_BASE = 0.95
-DEFAULT_SKIP_SECONDS = 30
+DEFAULT_SKIP_PERCENT = 70
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +30,7 @@ class Params:
     window: int
     min_plays: int
     base: float
-    skip_seconds: int
+    skip_percent: int
 
 
 def _as_int(value: object, fallback: int, low: int, high: int) -> int:
@@ -64,22 +64,27 @@ def params_from_dict(data: object) -> Params:
         window=window,
         min_plays=_as_int(raw.get("min_plays"), DEFAULT_MIN_PLAYS, 0, window),
         base=_as_float(raw.get("base"), DEFAULT_BASE, BASE_MIN, BASE_MAX),
-        skip_seconds=_as_int(
-            raw.get("skip_seconds"), DEFAULT_SKIP_SECONDS, SKIP_SECONDS_MIN, SKIP_SECONDS_MAX
+        skip_percent=_as_int(
+            raw.get("skip_percent"),
+            DEFAULT_SKIP_PERCENT,
+            SKIP_PERCENT_MIN,
+            SKIP_PERCENT_MAX,
         ),
     )
 
 
 def effective(adaptation: Adaptation, defaults: Params) -> Params:
-    """歌单没覆盖的字段回落到全局默认值。"""
+    """歌单没覆盖的字段回落到全局默认值；免跳次数不能超过最终生效的窗口。"""
+    window = adaptation.window if adaptation.window is not None else defaults.window
+    min_plays = adaptation.min_plays if adaptation.min_plays is not None else defaults.min_plays
     return Params(
-        window=adaptation.window if adaptation.window is not None else defaults.window,
-        min_plays=adaptation.min_plays if adaptation.min_plays is not None else defaults.min_plays,
+        window=window,
+        min_plays=min(window, min_plays),
         base=adaptation.base if adaptation.base is not None else defaults.base,
-        skip_seconds=(
-            adaptation.skip_seconds
-            if adaptation.skip_seconds is not None
-            else defaults.skip_seconds
+        skip_percent=(
+            adaptation.skip_percent
+            if adaptation.skip_percent is not None
+            else defaults.skip_percent
         ),
     )
 
@@ -122,16 +127,22 @@ def push(records: str, skipped: bool, window: int) -> str:
     return updated
 
 
-def is_full_play(played_ms: int, skip_seconds: int, *, natural: bool) -> bool:
+def is_full_play(played_ms: int, duration_ms: int, skip_percent: int, *, natural: bool) -> bool:
     """这一次播放够不够得上「播了一次」。
 
-    自然播完永远算；手动切歌要看播放秒数有没有到阈值。总播放次数用它来判定，
-    但阈值来自「当时正在播放的环境」：在歌单里用那个歌单的阈值，单曲循环用
-    全局默认阈值。
+    自然播完永远算；手动切歌要看播放时长有没有达到歌曲时长的百分比阈值。
+    总播放次数与自适应记录都用它来判定，阈值来自「当时正在播放的环境」：
+    在歌单里用那个歌单的阈值，单曲循环用全局默认阈值。时长未知（<= 0）时
+    无法计算百分比，手动切歌一律按没播完处理。
     """
     if natural:
         return True
-    return max(0, int(played_ms)) >= max(0, int(skip_seconds)) * 1000
+    total = int(duration_ms)
+    if total <= 0:
+        return False
+    played = max(0, int(played_ms))
+    percent = max(0, int(skip_percent))
+    return played * 100 >= total * percent
 
 
 def skip_rate(records: str) -> float:

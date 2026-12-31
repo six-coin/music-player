@@ -133,6 +133,7 @@ class PomodoroApiMixin:
                 "playlists": [
                     {"uid": playlist.uid, "title": self._playlist_title(playlist)}
                     for playlist in self.playlists.all()
+                    if not playlist.hidden_in_player
                 ],
                 "background_modes": list(BACKGROUND_MODES),
                 "fonts": list(FONTS),
@@ -331,7 +332,7 @@ class PomodoroApiMixin:
                 }
                 return {"ok": True, "recorded": False}
             self._pomo_resume.pop(playlist_uid, None)
-            if not self._reaches_threshold(playlist_uid, played):
+            if not self._reaches_threshold(playlist_uid, md5, played):
                 return {"ok": True, "recorded": False}
             self._record_pomodoro(md5, played, natural=True)
             return {"ok": True, "recorded": True}
@@ -347,12 +348,14 @@ class PomodoroApiMixin:
                 return True
         return False
 
-    def _reaches_threshold(self, playlist_uid: str, played_ms: int) -> bool:
+    def _reaches_threshold(self, playlist_uid: str, md5: str, played_ms: int) -> bool:
         playlist = self.playlists.get(playlist_uid)
         if playlist is None:
             return False
+        music = self.library.find_music(md5)
+        duration_ms = music.duration_ms if music is not None else 0
         return adaptation.is_full_play(
-            played_ms, self._params(playlist).skip_seconds, natural=False
+            played_ms, duration_ms, self._params(playlist).skip_percent, natural=False
         )
 
     def pomodoro_set_phases(
@@ -375,7 +378,11 @@ class PomodoroApiMixin:
         if "playlist" in raw:
             value = raw.get("playlist")
             current["playlist"] = (
-                value if isinstance(value, str) and value in self.playlists.items else None
+                value
+                if isinstance(value, str)
+                and value in self.playlists.items
+                and not self.playlists.items[value].hidden_in_player
+                else None
             )
         order = raw.get("order")
         if order in PLAY_ORDERS:
@@ -414,7 +421,11 @@ class PomodoroApiMixin:
             value = raw.get("playlist")
             if value in ("", None):
                 playlist = None
-            elif isinstance(value, str) and value in self.playlists.items:
+            elif (
+                isinstance(value, str)
+                and value in self.playlists.items
+                and not self.playlists.items[value].hidden_in_player
+            ):
                 playlist = value
         order = raw.get("order")
         if order not in PLAY_ORDERS:
@@ -474,47 +485,50 @@ class PomodoroApiMixin:
     ) -> dict[str, Any]:
         if not isinstance(uid, str):
             return {"ok": False}
-        # 完成页已经是「走完了」的状态：这时候关窗不该再拦。
-        if completed:
-            self._pomo_done = True
-        try:
-            self.pomodoro.add_time(
-                uid,
-                focus_ms=_milliseconds(focus_ms),
-                rest_ms=_milliseconds(rest_ms),
-                completed=bool(completed),
-            )
-        except Exception:  # 统计写不进去不该把计时器打断
-            logger.exception("记录番茄钟时长失败：%s", uid)
-            return {"ok": False}
-        return {"ok": True}
+        with self._lock:
+            # 完成页已经是「走完了」的状态：这时候关窗不该再拦。
+            if completed:
+                self._pomo_done = True
+            try:
+                self.pomodoro.add_time(
+                    uid,
+                    focus_ms=_milliseconds(focus_ms),
+                    rest_ms=_milliseconds(rest_ms),
+                    completed=bool(completed),
+                )
+            except Exception:  # 统计写不进去不该把计时器打断
+                logger.exception("记录番茄钟时长失败：%s", uid)
+                return {"ok": False}
+            return {"ok": True}
 
     def pomodoro_set_volumes(
         self, music: object = 0.5, environment: object = 0.35
     ) -> dict[str, Any]:
-        try:
-            self.pomodoro.set_preferences(
-                {
-                    "music_volume": float(music) if isinstance(music, (int, float)) else 0.5,
-                    "environment_volume": (
-                        float(environment) if isinstance(environment, (int, float)) else 0.35
-                    ),
-                }
-            )
-        except Exception:
-            logger.exception("保存番茄钟音量失败")
-            return {"ok": False}
-        return {"ok": True}
+        with self._lock:
+            try:
+                self.pomodoro.set_preferences(
+                    {
+                        "music_volume": float(music) if isinstance(music, (int, float)) else 0.5,
+                        "environment_volume": (
+                            float(environment) if isinstance(environment, (int, float)) else 0.35
+                        ),
+                    }
+                )
+            except Exception:
+                logger.exception("保存番茄钟音量失败")
+                return {"ok": False}
+            return {"ok": True}
 
     def pomodoro_set_hud_scale(self, value: object = 1.0) -> dict[str, Any]:
-        try:
-            self.pomodoro.set_preferences(
-                {"hud_scale": float(value) if isinstance(value, (int, float)) else 1.0}
-            )
-        except Exception:
-            logger.exception("保存番茄钟计时器比例失败")
-            return {"ok": False}
-        return {"ok": True}
+        with self._lock:
+            try:
+                self.pomodoro.set_preferences(
+                    {"hud_scale": float(value) if isinstance(value, (int, float)) else 1.0}
+                )
+            except Exception:
+                logger.exception("保存番茄钟计时器比例失败")
+                return {"ok": False}
+            return {"ok": True}
 
     def pomodoro_record_session(
         self,
@@ -526,11 +540,12 @@ class PomodoroApiMixin:
         """完整走完一轮时追加一条播放记录。网页给开始时间与两个累计时长。"""
         if not isinstance(uid, str) or not uid:
             return {"ok": False}
-        if not self._append_session(
-            uid, started_at, _milliseconds(focus_ms), _milliseconds(rest_ms)
-        ):
-            return {"ok": False}
-        return {"ok": True}
+        with self._lock:
+            if not self._append_session(
+                uid, started_at, _milliseconds(focus_ms), _milliseconds(rest_ms)
+            ):
+                return {"ok": False}
+            return {"ok": True}
 
     def _append_session(self, uid: str, started_at: object, focus: int, rest: int) -> bool:
         ended_at = int(time.time())
@@ -573,9 +588,8 @@ class PomodoroApiMixin:
             self._pomo_playlist_uid = None
             self._pomo_resume = {}
             self._pomo_session = self._new_pomo_session()
-        if not completed and target:
-            self._record_partial(target, started_at, focus, rest)
-        with self._lock:
+            if not completed and target:
+                self._record_partial(target, started_at, focus, rest)
             return self._snapshot()
 
     def _record_partial(self, uid: str, started_at: object, focus: int, rest: int) -> None:
@@ -682,7 +696,11 @@ class PomodoroApiMixin:
                 value = raw.get("playlist")
                 if value in ("", None):
                     playlist = None
-                elif isinstance(value, str) and value in self.playlists.items:
+                elif (
+                    isinstance(value, str)
+                    and value in self.playlists.items
+                    and not self.playlists.items[value].hidden_in_player
+                ):
                     playlist = value
             if raw.get("order") in PLAY_ORDERS:
                 order = str(raw.get("order"))

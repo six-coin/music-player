@@ -25,8 +25,10 @@ WINDOW_MAX = 1000
 #: 概率公式直接乘比例，少一次换算；0 没有意义——关掉自适应就够了。
 BASE_MIN = 0.01
 BASE_MAX = 0.99
-SKIP_SECONDS_MIN = 5
-SKIP_SECONDS_MAX = 300
+#: 跳过判定阈值：手动切歌时播放达到歌曲时长的这个百分比才算「播完」，
+#: 否则记为一次跳过。自然播完永远算播完。
+SKIP_PERCENT_MIN = 1
+SKIP_PERCENT_MAX = 100
 
 _HEX = set("0123456789abcdef")
 
@@ -62,6 +64,28 @@ def _number(value: object, label: str, default: float = 0.0) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise DataError(f"{label} 必须是数字")
     return float(value)
+
+
+def _optional_int(value: object, label: str) -> int | None:
+    """读配置字段用：类型不对就当作没写，不让一条坏字段把整份配置拦下。"""
+    if value is None:
+        return None
+    try:
+        return _integer(value, label)
+    except DataError:
+        return None
+
+
+def _optional_float(value: object, label: str) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = _number(value, label)
+    except DataError:
+        return None
+    if not math.isfinite(number):
+        return None
+    return number
 
 
 def _unique(items: list[str]) -> list[str]:
@@ -319,7 +343,7 @@ class Adaptation:
     window: int | None = None
     min_plays: int | None = None
     base: float | None = None
-    skip_seconds: int | None = None
+    skip_percent: int | None = None
 
     def normalize(self) -> None:
         if self.window is not None:
@@ -329,14 +353,18 @@ class Adaptation:
             self.min_plays = min(upper, max(0, int(self.min_plays)))
         if self.base is not None:
             self.base = min(BASE_MAX, max(BASE_MIN, float(self.base)))
-        if self.skip_seconds is not None:
-            self.skip_seconds = min(SKIP_SECONDS_MAX, max(SKIP_SECONDS_MIN, int(self.skip_seconds)))
+        if self.skip_percent is not None:
+            self.skip_percent = min(SKIP_PERCENT_MAX, max(SKIP_PERCENT_MIN, int(self.skip_percent)))
 
     def validate(self) -> None:
         if self.window is not None and not WINDOW_MIN <= self.window <= WINDOW_MAX:
             raise DataError("记录窗口超出允许范围")
         if self.base is not None and not BASE_MIN <= self.base <= BASE_MAX:
             raise DataError("跳过基数超出允许范围")
+        if self.skip_percent is not None and not (
+            SKIP_PERCENT_MIN <= self.skip_percent <= SKIP_PERCENT_MAX
+        ):
+            raise DataError("跳过判定百分比超出允许范围")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -344,23 +372,19 @@ class Adaptation:
             "window": self.window,
             "min_plays": self.min_plays,
             "base": self.base,
-            "skip_seconds": self.skip_seconds,
+            "skip_percent": self.skip_percent,
         }
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any] | None) -> Adaptation:
-        if not raw:
+        if not isinstance(raw, dict):
             return cls()
-        window = raw.get("window")
-        min_plays = raw.get("min_plays")
-        base = raw.get("base")
-        skip_seconds = raw.get("skip_seconds")
         return cls(
             enabled=bool(raw.get("enabled", False)),
-            window=None if window is None else _integer(window, "记录窗口"),
-            min_plays=None if min_plays is None else _integer(min_plays, "最少记录数"),
-            base=None if base is None else _number(base, "跳过基数"),
-            skip_seconds=None if skip_seconds is None else _integer(skip_seconds, "跳过判定秒数"),
+            window=_optional_int(raw.get("window"), "记录窗口"),
+            min_plays=_optional_int(raw.get("min_plays"), "最少记录数"),
+            base=_optional_float(raw.get("base"), "跳过基数"),
+            skip_percent=_optional_int(raw.get("skip_percent"), "跳过判定百分比"),
         )
 
 

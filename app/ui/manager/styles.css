@@ -3564,6 +3564,61 @@ input[type="checkbox"]:disabled {
   margin-bottom: 10px;
 }
 
+/* 拖入文件导入：覆盖整个窗口的提示层，不拦截指针事件。 */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--focus-ring);
+  pointer-events: none;
+  animation: drop-overlay-in 0.14s var(--ease);
+}
+
+.drop-overlay[hidden] {
+  display: none;
+}
+
+.drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 38px;
+  border: 2px dashed var(--blue);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: 0 14px 44px var(--shadow-strong);
+  color: var(--text-strong);
+  text-align: center;
+}
+
+.drop-card svg {
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.drop-card span {
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+@keyframes drop-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* 卡片标题下的第一块内容如果是自定义区块（不是自带 padding-top 的 .field-row），
    要自己补上与别处一致的间距，否则会紧贴着标题下面那条线。 */
 .card

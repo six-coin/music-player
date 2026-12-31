@@ -42,15 +42,17 @@ class SongStats:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> SongStats:
+        def _count(value: object) -> int:
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+            return 0
+
         records = raw.get("records")
-        auto_skipped = raw.get("auto_skipped")
-        last_played_at = raw.get("last_played_at")
-        full_plays = raw.get("full_plays")
         return cls(
             records=sanitize(records) if isinstance(records, str) else "",
-            auto_skipped=auto_skipped if isinstance(auto_skipped, int) else 0,
-            last_played_at=last_played_at if isinstance(last_played_at, int) else 0,
-            full_plays=max(0, full_plays) if isinstance(full_plays, int) else 0,
+            auto_skipped=_count(raw.get("auto_skipped")),
+            last_played_at=_count(raw.get("last_played_at")),
+            full_plays=max(0, _count(raw.get("full_plays"))),
         )
 
 
@@ -85,15 +87,24 @@ class StatsStore:
         }
         atomic.write_json(self.path_for(playlist_uid), payload)
 
+    def _load_for_update(self, playlist_uid: str) -> dict[str, SongStats]:
+        """写前读盘：文件坏了就按无记录处理，让这次写入直接覆盖成合法内容。"""
+        try:
+            return self.load(playlist_uid)
+        except ConfigError as error:
+            logger.error("读取统计失败，按无记录处理：%s", error)
+            return {}
+
     def record(self, playlist_uid: str, md5: str, skipped: bool, window: int) -> None:
         """一次播放结束调用一次；窗口与锁都在这里收口。
 
-        ``skipped`` 由调用方按 ``skip_seconds`` 判定：自然播完永远是「没跳过」，
-        手动切歌则看播放秒数够不够。没跳过的那一次同时累加完整播放次数。
+        ``skipped`` 由调用方按跳过判定百分比判定：自然播完永远是「没跳过」，
+        手动切歌则看播放时长占整首歌的百分比够不够阈值。没跳过的那一次同时
+        累加完整播放次数。
         """
         lock_path = paths.lock_for(self.path_for(playlist_uid))
         with exclusive(lock_path):
-            songs = self.load(playlist_uid)
+            songs = self._load_for_update(playlist_uid)
             entry = songs.setdefault(md5, SongStats())
             entry.records = push(entry.records, skipped, window)
             if not skipped:
@@ -104,7 +115,7 @@ class StatsStore:
     def mark_auto_skipped(self, playlist_uid: str, md5: str) -> None:
         lock_path = paths.lock_for(self.path_for(playlist_uid))
         with exclusive(lock_path):
-            songs = self.load(playlist_uid)
+            songs = self._load_for_update(playlist_uid)
             entry = songs.setdefault(md5, SongStats())
             entry.auto_skipped += 1
             entry.last_played_at = int(time.time())
@@ -148,12 +159,12 @@ class StatsStore:
         return removed
 
     def move_key(self, playlist_uid: str, old_md5: str, new_md5: str, window: int) -> bool:
-        """换源时把统计从旧标识搬到新标识；新键已存在就按先后合并。"""
+        """换源时把统计从旧标识搬到新标识；新键已存在就按时间先后合并。"""
         if not self.path_for(playlist_uid).exists():
             return False
         lock_path = paths.lock_for(self.path_for(playlist_uid))
         with exclusive(lock_path):
-            songs = self.load(playlist_uid)
+            songs = self._load_for_update(playlist_uid)
             moved = songs.pop(old_md5, None)
             if moved is None:
                 return False
@@ -161,7 +172,12 @@ class StatsStore:
             if current is None:
                 songs[new_md5] = moved
             else:
-                merged = moved.records + current.records
+                # 记录串本身没有逐条时间戳，只能按两份统计的最后播放时间决定
+                # 谁在前谁在后；把更早的那段拼在前面，再按窗口截掉最旧的。
+                if moved.last_played_at <= current.last_played_at:
+                    merged = moved.records + current.records
+                else:
+                    merged = current.records + moved.records
                 if window > 0:
                     merged = merged[-window:]
                 current.records = merged
@@ -177,7 +193,7 @@ class StatsStore:
             return False
         lock_path = paths.lock_for(self.path_for(playlist_uid))
         with exclusive(lock_path):
-            songs = self.load(playlist_uid)
+            songs = self._load_for_update(playlist_uid)
             if md5 not in songs:
                 return False
             del songs[md5]
@@ -185,10 +201,15 @@ class StatsStore:
             return True
 
     def prune(self, playlist_uid: str, valid_md5s: set[str]) -> int:
-        """删掉库里已经不存在的歌，返回清理条数。"""
+        """删掉库里已经不存在的歌，返回清理条数；损坏的统计文件会重置成空文件。"""
         lock_path = paths.lock_for(self.path_for(playlist_uid))
         with exclusive(lock_path):
-            songs = self.load(playlist_uid)
+            try:
+                songs = self.load(playlist_uid)
+            except ConfigError as error:
+                logger.error("读取统计失败，重置为空统计：%s", error)
+                self.save(playlist_uid, {})
+                return 0
             stale = [md5 for md5 in songs if md5 not in valid_md5s]
             for md5 in stale:
                 del songs[md5]
@@ -198,8 +219,13 @@ class StatsStore:
 
     def summary(self, playlist_uid: str) -> dict[str, dict[str, float | int | str]]:
         """给界面用的扁平摘要：记录数、跳过数、跳过率、自动跳过次数、完整播放次数。"""
+        try:
+            songs = self.load(playlist_uid)
+        except ConfigError as error:
+            logger.error("读取统计失败，按无记录处理：%s", error)
+            return {}
         result: dict[str, dict[str, float | int | str]] = {}
-        for md5, item in self.load(playlist_uid).items():
+        for md5, item in songs.items():
             result[md5] = {
                 "records": item.records,
                 "total": len(item.records),

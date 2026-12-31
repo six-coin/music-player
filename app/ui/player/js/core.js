@@ -12,6 +12,9 @@ const state = {
   pendingSeek: null,
   failedFor: null,
   trackMd5: null,
+  //: 每次 loadTrack 自增，用来丢弃旧曲目迟到的 play() 拒绝 / error / 超时。
+  trackToken: 0,
+  currentUrl: "",
   startTimer: null,
   pickerOpen: false,
   pickerItems: [],

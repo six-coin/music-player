@@ -61,6 +61,9 @@ Only `.mp3` and `.m4a` are accepted. Anything else is rejected with a reason.
 |------------------------------------------|--------------------------------------------------|
 | Import music with one file selected      | Import starts immediately with a progress dialog |
 | Import music with several files selected | The three-step bulk import wizard opens          |
+| Drop music files anywhere in the manager | Release to import: one file imports directly, several open the bulk import wizard |
+
+Dropped files only accept `.mp3` and `.m4a`; anything else is ignored, and a toast explains when none are importable. Drops are ignored while a dialog is open.
 
 The wizard:
 
@@ -143,7 +146,7 @@ Each row has a handle on the left; hold it and drag to change the order of the r
 
 The playlist list can be reordered by dragging: grab a row, drop it where it belongs, and the order is written to `playlists.json` (the playlist column in the player follows the same order).
 
-Every non-default playlist has a "Hide in player" switch in its detail page (in the same card as its name): when enabled, the playlist no longer appears in the player's playlist column and cannot be selected there.
+Every non-default playlist has a "Hide in player" switch in its detail page (in the same card as its name): when enabled, the playlist no longer appears in the player's playlist column and cannot be selected there; pomodoro playlist dropdowns in both the manager and the player also stop listing it.
 
 The Adaptive skipping card in the playlist detail configures that playlist; View statistics slides a drawer in from the right with records, skip rate, total plays, full plays, auto skips and next probability per song. Each row has a "Clear" button on the right, and it asks first — even the smallest record cannot be undone.
 
@@ -168,12 +171,12 @@ Deleting a referenced artist or tag group lists the affected songs first; confir
 
 Adaptive skipping filters out songs you keep skipping. It is configured **per playlist**: every playlist has its own switch and four parameters, and the same song's records in two playlists never mix. The default playlist follows its source playlist's contents, but its adaptive settings and stats stay under the default playlist itself; weighted playlists compute adaptation independently of their weights.
 
-| Parameter      | Default | Range    | Meaning                                 |
-|----------------|---------|----------|-----------------------------------------|
-| History window | 100     | 10–1000  | How many recent plays are kept per song |
-| Minimum plays  | 10      | 0–window | Never skip below this many records      |
-| Skip base      | 95%     | 1–99%    | Probability ceiling                     |
-| Skip threshold | 30      | 5–300 s  | Switching away sooner counts as a skip  |
+| Parameter      | Default | Range    | Meaning                                                       |
+|----------------|---------|----------|---------------------------------------------------------------|
+| History window | 100     | 10–1000  | How many recent plays are kept per song                       |
+| Minimum plays  | 10      | 0–window | Never skip below this many records                            |
+| Skip base      | 95%     | 1–99%    | Probability ceiling                                           |
+| Skip threshold | 70%     | 1–100%   | When switching away, playing at least this percentage of the song counts as a full play; otherwise it counts as a skip |
 
 The rule, for song M in playlist P:
 
@@ -188,17 +191,17 @@ What gets recorded:
 
 | Situation                                                  | Record                                    |
 |------------------------------------------------------------|-------------------------------------------|
-| Skipped before the threshold (Next / `Ctrl+C`)             | `1`                                       |
-| Skipped after the threshold                                | `0`, full plays +1                        |
+| Skipped below the threshold percentage (Next / `Ctrl+C`)   | `1`                                       |
+| Skipped after reaching the threshold percentage            | `0`, full plays +1                        |
 | Played to the end                                          | `0`, full plays +1                        |
 | Skipped automatically                                      | nothing; only the auto-skip counter grows |
 | Previous, clicking the queue, switching playlist, quitting | nothing                                   |
 
 Automatic skipping is **silent**: no toast, no flash, the player simply moves on and marks that row as played.
 
-"Full plays" is how many times a song was played past the threshold without being switched away **in that playlist**. It is shown in the statistics drawer and never used for the decision.
+"Full plays" is how many times a song reached the threshold percentage (or played to the end) without being switched away **in that playlist**. It is shown in the statistics drawer and never used for the decision.
 
-"Total plays" is a separate ledger: **one file for the whole library**, not per playlist, and clearing adaptation never clears it. The only switch that turns it off is "General → Playback records → Record total play counts"; turning adaptation off for a playlist, or turning on debug mode, does not stop it. The criterion comes from whatever is playing at the time: inside a playlist it uses the skip threshold of that playlist, single-song loop uses the global one, and a natural end always counts.
+"Total plays" is a separate ledger: **one file for the whole library**, not per playlist, and clearing adaptation never clears it. The only switch that turns it off is "General → Playback records → Record total play counts"; turning adaptation off for a playlist, or turning on debug mode, does not stop it. The criterion comes from whatever is playing at the time: inside a playlist it uses the skip threshold of that playlist, single-song loop uses the global one, and a natural end always counts. A manual switch on a song with unknown duration (`0:00`) never counts as a full play.
 
 While "Library manager → Maintenance · Debug mode" is on, neither player decides nor records anything — useful when troubleshooting.
 
@@ -260,7 +263,7 @@ After pressing Start:
 
 Switching back to a phase resumes the track that was left unfinished, position included, instead of reshuffling. When both phases share one playlist, playback simply continues.
 
-Music statistics inside a pomodoro are settled **per phase**: the last track of a phase gets cut off. If that playlist still has a later phase (the next focus phase, say), nothing is recorded at all — the next phase picks the same track up and its timer continues from what was already played instead of restarting. If this is the last phase for that playlist, the track is judged once against that playlist's skip threshold: at or above it the play counts (a non-skip record, full plays +1, total plays +1), below it nothing is recorded. Leaving early is treated as the last phase; Next and a natural end are recorded as usual.
+Music statistics inside a pomodoro are settled **per phase**: the last track of a phase gets cut off. If that playlist still has a later phase (the next focus phase, say), nothing is recorded at all — the next phase picks the same track up and its timer continues from what was already played instead of restarting. If this is the last phase for that playlist, the track is judged once against that playlist's skip threshold percentage: at or above it the play counts (a non-skip record, full plays +1, total plays +1), below it nothing is recorded. Leaving early is treated as the last phase; Next and a natural end are recorded as usual.
 
 The pointer hides itself after five idle seconds and comes back on any movement.
 

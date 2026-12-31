@@ -1,5 +1,7 @@
 /* 外壳事件：导航、概览页签、全局点击分发、歌曲列表、搜索、多选条、弹窗与快捷键。 */
 function bindShellEvents() {
+  bindDropImport();
+
   qsa(".rail-item").forEach(function (item) {
     item.addEventListener("click", function () {
       goSection(item.dataset.section);

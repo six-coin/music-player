@@ -39,7 +39,7 @@ DEFAULTS: dict[str, Any] = {
             "window": 100,
             "min_plays": 10,
             "base": 0.95,
-            "skip_seconds": 30,
+            "skip_percent": 70,
         },
     },
     "import": {
@@ -148,9 +148,20 @@ def clamp(raw: dict[str, Any]) -> dict[str, Any]:
     )
     common["log_cleanup"] = _bool(common.get("log_cleanup"), True)
     common["log_retention_days"] = _days(common.get("log_retention_days"))
-    adaptation = Adaptation.from_dict(common.get("adaptation"))
+    raw_adaptation = common.get("adaptation")
+    adaptation = Adaptation.from_dict(raw_adaptation if isinstance(raw_adaptation, dict) else {})
     adaptation.normalize()
-    common["adaptation"] = adaptation.to_dict()
+    # 全局默认值必须是具体数字：坏字段或整节不是对象时回退到出厂值。
+    for key in ("window", "min_plays", "base", "skip_percent"):
+        if getattr(adaptation, key) is None:
+            setattr(adaptation, key, DEFAULTS["common"]["adaptation"][key])
+    adaptation.normalize()
+    common["adaptation"] = {
+        "window": adaptation.window,
+        "min_plays": adaptation.min_plays,
+        "base": adaptation.base,
+        "skip_percent": adaptation.skip_percent,
+    }
 
     import_section = _section(data, "import")
     import_section["dir"] = _text(import_section.get("dir"))

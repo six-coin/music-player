@@ -32,7 +32,7 @@ def write_config(tmp_path: Path) -> None:
                 "authors": [],
                 "tags": [],
                 "ext": "mp3",
-                "duration_ms": 1000,
+                "duration_ms": 50_000,
             }
         ],
     }
@@ -99,6 +99,29 @@ def test_manager_snapshot_has_pomodoro_payload(manager):
     assert payload["items"] == []
     assert [mode["name"] for mode in payload["duration_modes"]] == ["经典番茄", "深度专注"]
     assert payload["overview"]["total"]["focus_ms"] == 0
+
+
+def test_pomodoro_playlist_options_hide_hidden_playlists(manager, player):
+    """「不在播放器中显示」的歌单不能出现在番茄钟的歌单下拉框里。"""
+    manager_payload = manager.get_state()["pomodoro"]
+    player_payload = player.get_state()["pomodoros"]
+    assert [item["uid"] for item in manager_payload["options"]["playlists"]] == [UID]
+    assert [item["uid"] for item in player_payload["options"]["playlists"]] == [UID]
+
+    manager.set_playlist_hidden(SOURCE_UID, False)
+    assert [item["uid"] for item in manager.get_state()["pomodoro"]["options"]["playlists"]] == [
+        UID,
+        SOURCE_UID,
+    ]
+
+
+def test_player_pomodoro_overrides_reject_hidden_playlists(player):
+    item = player.pomodoro.create_item("晨间")
+    player.pomodoro.update_item(item.uid, {"focus": {"playlist": UID, "order": "shuffle"}})
+
+    plan = player.pomodoro_start(item.uid, {"focus": {"playlist": SOURCE_UID}})["plan"]
+
+    assert plan["focus"]["playlist"] == UID
 
 
 def test_manager_creates_selects_and_deletes(manager):
@@ -632,12 +655,12 @@ def test_resumed_track_is_counted_once_at_the_end(tmp_path):
         api.close()
 
 
-def one_segment_player(root: Path, *, skip_seconds: int | None = None) -> PlayerApi:
+def one_segment_player(root: Path, *, skip_percent: int | None = None) -> PlayerApi:
     """建一个只有一段的番茄钟：第 0 段就是这张歌单的最后一段。"""
     write_config(root)
-    if skip_seconds is not None:
+    if skip_percent is not None:
         playlists = json.loads((root / "playlists.json").read_text(encoding="utf-8"))
-        playlists["items"][0]["adaptation"] = {"enabled": True, "skip_seconds": skip_seconds}
+        playlists["items"][0]["adaptation"] = {"enabled": True, "skip_percent": skip_percent}
         (root / "playlists.json").write_text(json.dumps(playlists), encoding="utf-8")
     api = PlayerApi(config_dir=root)
     mode = api.pomodoro.create_mode("单段", [25])
@@ -652,10 +675,10 @@ def one_segment_player(root: Path, *, skip_seconds: int | None = None) -> Player
 
 
 def test_last_phase_counts_the_truncated_track_once(tmp_path):
-    """最后一段：最后一首被结束截断，放够阈值就算一遍。"""
+    """最后一段：最后一首被结束截断，放够 70%（50 秒的歌 36 秒）就算一遍。"""
     api = one_segment_player(tmp_path)
     try:
-        left = api.pomodoro_leave_phase({"md5": MD5, "position_ms": 31_000, "played_ms": 31_000})
+        left = api.pomodoro_leave_phase({"md5": MD5, "position_ms": 36_000, "played_ms": 36_000})
 
         assert left == {"ok": True, "recorded": True}
         stats = api.stats.load(UID)[MD5]
@@ -679,10 +702,10 @@ def test_last_phase_ignores_a_short_truncated_track(tmp_path):
 
 
 def test_truncated_track_uses_the_playlist_threshold(tmp_path):
-    """阈值跟着歌单走：这张歌单设成 60 秒，45 秒就不算一遍。"""
-    api = one_segment_player(tmp_path, skip_seconds=60)
+    """阈值跟着歌单走：这张歌单设成 90%，50 秒的歌播 40 秒（80%）就不算一遍。"""
+    api = one_segment_player(tmp_path, skip_percent=90)
     try:
-        left = api.pomodoro_leave_phase({"md5": MD5, "position_ms": 45_000, "played_ms": 45_000})
+        left = api.pomodoro_leave_phase({"md5": MD5, "position_ms": 40_000, "played_ms": 40_000})
 
         assert left == {"ok": True, "recorded": False}
         assert api.stats.load(UID) == {}

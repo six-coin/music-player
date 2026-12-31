@@ -77,10 +77,11 @@ def test_move_key_merges_on_replace(tmp_path):
 
 
 def test_is_full_play_boundary():
-    assert is_full_play(0, 30, natural=True) is True
-    assert is_full_play(29_999, 30, natural=False) is False
-    assert is_full_play(30_000, 30, natural=False) is True
-    assert is_full_play(10, 0, natural=False) is True
+    assert is_full_play(0, 100_000, 70, natural=True) is True
+    assert is_full_play(69_999, 100_000, 70, natural=False) is False
+    assert is_full_play(70_000, 100_000, 70, natural=False) is True
+    assert is_full_play(0, 0, 70, natural=False) is False
+    assert is_full_play(10, 100_000, 0, natural=False) is True
 
 
 # ---------- 与自适应互不影响 ----------
@@ -142,11 +143,11 @@ def test_simple_counts_a_natural_end(simple_env):
 
 
 def test_simple_ignores_short_skips(simple_env):
-    first = simple_env.add("a")
+    first = simple_env.add("a", duration_ms=60_000)
     simple_env.add("b")
     simple_env.player.polls = 20
     simple_env.clock.step = 1.0
-    simple_env.keys.skip_at = 10  # 10 秒 < 阈值 30 秒
+    simple_env.keys.skip_at = 10  # 10 秒 / 60 秒 ≈ 16.7%，不足 70%
     simple_env.keys.quit_at = 12
 
     simple_env.run()

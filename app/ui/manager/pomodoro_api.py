@@ -128,6 +128,7 @@ class PomodoroApiMixin:
                 "playlists": [
                     {"uid": playlist.uid, "title": self._playlist_title(playlist.uid)}
                     for playlist in self.playlists.all()
+                    if not playlist.hidden_in_player
                 ],
             },
             "preferences": {

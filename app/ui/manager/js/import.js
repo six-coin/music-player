@@ -4,15 +4,88 @@
 async function doImport() {
   const result = await call("browse_import");
   if (!result || !result.paths || !result.paths.length) return;
-  if (result.paths.length === 1) {
-    const started = await call("start_import", result.paths);
+  await importPaths(result.paths);
+}
+
+/* 单个文件直接导入并显示进度；多个文件进批量向导。选文件与拖入共用这一条路。 */
+async function importPaths(paths) {
+  if (!paths || !paths.length) return;
+  if (paths.length === 1) {
+    const started = await call("start_import", paths);
     if (started && started.task_id) openImportModal(started.task_id);
     return;
   }
-  const preview = await call("preview_import", result.paths);
+  const preview = await call("preview_import", paths);
   if (!preview || !preview.items.length) return;
   openWizard(preview.items);
 }
+
+/* ---------- 拖入文件导入 ---------- */
+
+/* 整个窗口任意位置都能接收拖入的文件。真实路径由 Python 侧的 DOM drop
+   监听拿到（WebView2 的 File 对象没有路径），再回调这里继续走导入流程。 */
+function isFileDrag(event) {
+  const transfer = event.dataTransfer;
+  if (!transfer) return false;
+  const types = transfer.types ? Array.prototype.slice.call(transfer.types) : [];
+  return types.indexOf("Files") !== -1;
+}
+
+function setDropOverlay(visible) {
+  const overlay = qs("#drop-overlay");
+  if (!overlay) return;
+  overlay.hidden = !visible;
+  overlay.classList.toggle("is-visible", !!visible);
+}
+
+function modalIsOpen() {
+  const modal = qs("#modal");
+  return !!modal && !modal.hidden;
+}
+
+function bindDropImport() {
+  let depth = 0;
+  document.addEventListener("dragenter", function (event) {
+    if (!isFileDrag(event) || modalIsOpen()) return;
+    event.preventDefault();
+    depth += 1;
+    setDropOverlay(true);
+  });
+  document.addEventListener("dragover", function (event) {
+    if (!isFileDrag(event) || modalIsOpen()) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    setDropOverlay(true);
+  });
+  document.addEventListener("dragleave", function (event) {
+    if (!isFileDrag(event)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) setDropOverlay(false);
+  });
+  document.addEventListener("drop", function (event) {
+    if (isFileDrag(event)) event.preventDefault();
+    depth = 0;
+    setDropOverlay(false);
+  });
+  window.addEventListener("blur", function () {
+    depth = 0;
+    setDropOverlay(false);
+  });
+}
+
+async function handleDroppedFiles(paths) {
+  if (!Array.isArray(paths) || !paths.length) return;
+  if (modalIsOpen()) return;
+  const accepted = paths.filter(function (item) {
+    return /\.(mp3|m4a)$/i.test(String(item || ""));
+  });
+  if (!accepted.length) {
+    toast(T("import.drop_unsupported"), false);
+    return;
+  }
+  await importPaths(accepted);
+}
+window.handleDroppedFiles = handleDroppedFiles;
 
 function progressMarkup() {
   return (

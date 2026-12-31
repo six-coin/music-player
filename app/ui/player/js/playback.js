@@ -18,23 +18,29 @@ function loadTrack(command) {
     return;
   }
   window.clearTimeout(state.startTimer);
+  state.trackToken += 1;
+  const token = state.trackToken;
   state.playedMs = 0;
   state.lastTick = performance.now();
   state.failedFor = null;
   state.pendingSeek = Math.max(0, command.position_ms || 0);
   state.autoplay = !!command.autoplay;
+  state.currentUrl = command.url;
   audio.src = command.url;
   audio.load();
   setPlayingUI(state.autoplay);
   if (state.autoplay) {
     state.startTimer = window.setTimeout(function () {
-      if (audio.paused && audio.readyState < 3) reportFailed("timeout");
+      if (token !== state.trackToken) return;
+      if (audio.paused && audio.readyState < 3) reportFailed("timeout", command.md5, token);
     }, 5000);
   }
 }
 
 function stopAudio() {
   window.clearTimeout(state.startTimer);
+  state.trackToken += 1;
+  state.currentUrl = "";
   audio.pause();
   audio.removeAttribute("src");
   audio.load();
@@ -45,14 +51,19 @@ function stopAudio() {
 }
 
 function playAudio() {
+  const token = state.trackToken;
+  const md5 = state.data && state.data.track ? state.data.track.md5 : "";
   const result = audio.play();
   if (result && typeof result.catch === "function") {
     result.catch(function (error) {
+      // 切歌/暂停会打断上一次还没完成的 play()：这是正常中断，不是播放失败。
+      if (error && error.name === "AbortError") return;
+      if (token !== state.trackToken) return;
       if (error && error.name === "NotAllowedError") {
         toast(T("player.notice.autoplay_blocked"));
         setPlayingUI(false);
       } else {
-        reportFailed("play");
+        reportFailed("play", md5, token);
       }
     });
   }
@@ -64,13 +75,18 @@ function togglePlay() {
   else audio.pause();
 }
 
-function reportFailed(reason) {
+/* 失败必须记在真正失败的那首歌上：旧曲目迟到的 play() 拒绝不能把当前这首
+   判死，否则会一路连带把整张歌单都标成失败。 */
+function reportFailed(reason, md5, token) {
   const data = state.data;
-  const md5 = data && data.track ? data.track.md5 : "";
-  if (!md5 || state.failedFor === md5) return;
-  state.failedFor = md5;
+  const current = data && data.track ? data.track.md5 : "";
+  const target = md5 || current;
+  if (!target || target !== current) return;
+  if (token !== undefined && token !== state.trackToken) return;
+  if (state.failedFor === target) return;
+  state.failedFor = target;
   window.clearTimeout(state.startTimer);
-  call("track_failed", md5, reason).then(apply);
+  call("track_failed", target, reason).then(apply);
 }
 
 function reportPosition() {

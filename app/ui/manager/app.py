@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import logging
 import os
 import subprocess
@@ -92,6 +93,57 @@ def _relaunch() -> None:
         bootstrap.info(i18n.t("about.restart_failed", error=error), i18n.t("manager.title"))
 
 
+def _dropped_paths(event: object) -> list[str]:
+    """从 pywebview 的 DOM drop 事件里取出本地文件路径。
+
+    WebView2 的 ``File`` 对象默认拿不到真实路径，pywebview 在转发 drop 事件时
+    会给每个文件补上 ``pywebviewFullPath``；这里只收这一份。
+    """
+    if not isinstance(event, dict):
+        return []
+    transfer = event.get("dataTransfer")
+    if not isinstance(transfer, dict):
+        return []
+    files = transfer.get("files")
+    if not isinstance(files, list):
+        return []
+    paths: list[str] = []
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        raw = item.get("pywebviewFullPath")
+        if isinstance(raw, str) and raw:
+            paths.append(raw)
+    return paths
+
+
+def _bind_drop_import(window) -> None:
+    """页面加载完后挂上文档级 drop 监听，把拖进来的文件路径交给网页导入。"""
+
+    def on_loaded() -> None:
+        try:
+            from webview.dom import DOMEventHandler
+        except ImportError:  # 老版本 pywebview 没有 DOM API：只是少了拖入导入
+            logger.warning("当前 pywebview 不支持 DOM 拖放事件，拖入文件导入不可用")
+            return
+
+        def on_drop(event) -> None:
+            paths = _dropped_paths(event)
+            if not paths:
+                return
+            try:
+                window.evaluate_js(f"void window.handleDroppedFiles({json.dumps(paths)})")
+            except Exception:
+                logger.exception("把拖入的文件路径交给页面失败")
+
+        try:
+            window.dom.document.events.drop += DOMEventHandler(on_drop, False)
+        except Exception:
+            logger.exception("注册拖入文件事件失败")
+
+    window.events.loaded += on_loaded
+
+
 def _run() -> ManagerApi | None:
     first_run = bootstrap.is_first_run()
     redirected = bootstrap.redirected_from()
@@ -119,6 +171,7 @@ def _run() -> ManagerApi | None:
     )
     api.attach(window)
     window.events.closing += api.close
+    _bind_drop_import(window)
 
     logger.info("窗口已创建：%s×%s", width, height)
     webview.start()

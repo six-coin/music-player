@@ -247,13 +247,13 @@ function settingsGeneral() {
           Math.round((adapt.base === undefined ? 0.95 : adapt.base) * 100)
         ) +
         adaptRow(
-          "skip_seconds",
-          T("adaptation.skip_seconds"),
-          T("adaptation.seconds"),
-          5,
-          300,
+          "skip_percent",
+          T("adaptation.skip_percent"),
+          T("adaptation.percent"),
           1,
-          adapt.skip_seconds
+          100,
+          1,
+          adapt.skip_percent
         ),
       T("settings.adaptation_hint")
     ) +

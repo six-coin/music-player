@@ -64,7 +64,7 @@ SECTIONS = ("overview", "songs", "playlists", "tags", "authors", "pomodoro", "se
 RECENT_LIMIT = 5
 MAX_TASKS = 20
 AUDIO_FILTER = ("音频文件 (*.mp3;*.m4a)",)
-ADAPTATION_KEYS = ("window", "min_plays", "base", "skip_seconds")
+ADAPTATION_KEYS = ("window", "min_plays", "base", "skip_percent")
 
 
 def _params_dict(params: Params) -> dict[str, Any]:
@@ -73,7 +73,7 @@ def _params_dict(params: Params) -> dict[str, Any]:
         "min_plays": params.min_plays,
         "base": params.base,
         "base_percent": base_percent(params.base),
-        "skip_seconds": params.skip_seconds,
+        "skip_percent": params.skip_percent,
     }
 
 
@@ -1123,7 +1123,7 @@ class ManagerApi(PomodoroApiMixin):
             defaults = self._adaptation_defaults()
             params = effective(playlist.adaptation, defaults)
             try:
-                content = self.playlists.resolve(uid, self.library)
+                md5s = self.playlists.possible_md5s(uid, self.library)
             except PlaylistCycleError as error:
                 return {"ok": False, "message": self._cycle_message(error), "rows": []}
             except Exception as error:
@@ -1133,7 +1133,7 @@ class ManagerApi(PomodoroApiMixin):
             summary = self.stats.summary(uid)
             totals = self.totals.summary()
             rows: list[dict[str, Any]] = []
-            for md5 in content.md5s:
+            for md5 in md5s:
                 music = self.library.musics.get(md5)
                 if music is None:
                     continue
@@ -1177,8 +1177,7 @@ class ManagerApi(PomodoroApiMixin):
             defaults = self._adaptation_defaults()
             params = effective(playlist.adaptation, defaults)
             try:
-                content = self.playlists.resolve(playlist.uid, self.library)
-                in_playlist = md5 in content.md5s
+                in_playlist = md5 in self.playlists.possible_md5s(playlist.uid, self.library)
             except Exception:
                 in_playlist = False
             summary = self.stats.summary(playlist.uid).get(md5) or {}

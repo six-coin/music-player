@@ -20,6 +20,7 @@ from app.core.library import Library
 from app.core.playlists import PlaylistStore
 from app.core.stats import StatsStore
 from app.system import ffmpeg, recycle
+from app.system.filelock import exclusive
 
 logger = logging.getLogger(__name__)
 
@@ -387,12 +388,16 @@ def _fix_stats(library: Library, playlists: PlaylistStore | None, stats: StatsSt
         uid = file.stem
         if playlists.get(uid) is None:
             try:
-                file.unlink()
+                with exclusive(paths.lock_for(file)):
+                    file.unlink()
                 fixed += 1
             except OSError as error:
                 logger.error("删除多余统计文件失败：%s", error)
             continue
-        fixed += stats.prune(uid, set(library.musics))
+        try:
+            fixed += stats.prune(uid, set(library.musics))
+        except Exception as error:  # 单个统计文件出错不该让整轮修复失败
+            logger.error("清理统计文件失败：%s（%s）", file.name, error)
     return fixed
 
 

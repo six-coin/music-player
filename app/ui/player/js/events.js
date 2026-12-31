@@ -186,7 +186,9 @@ function bindEvents() {
   });
 
   audio.addEventListener("error", function () {
-    if (audio.getAttribute("src")) reportFailed("media");
+    if (audio.getAttribute("src") && audio.getAttribute("src") === state.currentUrl) {
+      reportFailed("media");
+    }
   });
 
   document.addEventListener("keydown", function (event) {

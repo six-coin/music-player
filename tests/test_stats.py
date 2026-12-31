@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.core.stats import StatsStore
+from app.core.stats import SongStats, StatsStore
 
 PLAYLIST = "p" * 32
 SONG = "s" * 32
@@ -107,3 +107,47 @@ def test_missing_full_plays_field_defaults_to_zero(tmp_path):
 
     assert entry.full_plays == 0
     assert entry.records == "01"
+
+
+def test_move_key_merges_in_play_time_order(tmp_path):
+    store = StatsStore(tmp_path / "stats")
+    old, new = "o" * 32, "n" * 32
+    store.save(
+        PLAYLIST,
+        {
+            old: SongStats(records="11", last_played_at=100),
+            new: SongStats(records="00", last_played_at=200),
+        },
+    )
+
+    assert store.move_key(PLAYLIST, old, new, 100) is True
+    assert store.load(PLAYLIST)[new].records == "1100"
+
+    store.save(
+        PLAYLIST,
+        {
+            old: SongStats(records="11", last_played_at=300),
+            new: SongStats(records="00", last_played_at=200),
+        },
+    )
+    assert store.move_key(PLAYLIST, old, new, 3) is True
+    assert store.load(PLAYLIST)[new].records == "011"
+
+
+def test_corrupt_file_degrades_and_write_heals(tmp_path):
+    store = StatsStore(tmp_path / "stats")
+    store.directory.mkdir(parents=True, exist_ok=True)
+    store.path_for(PLAYLIST).write_text("{ not json", encoding="utf-8")
+
+    assert store.summary(PLAYLIST) == {}
+    store.record(PLAYLIST, SONG, skipped=True, window=100)
+    assert store.load(PLAYLIST)[SONG].records == "1"
+
+
+def test_prune_heals_corrupt_file(tmp_path):
+    store = StatsStore(tmp_path / "stats")
+    store.directory.mkdir(parents=True, exist_ok=True)
+    store.path_for(PLAYLIST).write_text("{ not json", encoding="utf-8")
+
+    assert store.prune(PLAYLIST, set()) == 0
+    assert store.load(PLAYLIST) == {}

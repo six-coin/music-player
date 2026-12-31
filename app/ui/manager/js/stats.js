@@ -129,7 +129,7 @@ function renderDrawer(data) {
     window: params.window,
     min: params.min_plays,
     base: params.base_percent,
-    seconds: params.skip_seconds,
+    percent: params.skip_percent,
   });
   const rows = data.rows || [];
   const body = rows.length
