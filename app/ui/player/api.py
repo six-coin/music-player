@@ -27,6 +27,8 @@ from app.core.player_session import (
     Stop,
 )
 from app.core.playlists import PlaylistStore
+from app.core.pomodoro import HUD_SCALE_DEFAULT, VOLUME_DEFAULT, PomodoroStore
+from app.core.pomodoro_sessions import SessionLog
 from app.core.recorder import PlaybackRecorder
 from app.core.stats import SongStats, StatsStore
 from app.core.totals import TotalStore
@@ -36,7 +38,8 @@ from app.settings import SettingsStore
 from app.system import atomic, launcher
 from app.system import theme as theme_tool
 from app.system.media_server import MediaServer
-from app.ui.player.pomodoro_api import PomodoroApiMixin
+from app.ui.media import MediaHub
+from app.ui.player.pomodoro_api import PlayerPomodoroApi
 from app.validation import non_negative_int
 
 logger = logging.getLogger(__name__)
@@ -56,7 +59,7 @@ def _clamp_size(value: object, low: int, high: int, fallback: int) -> int:
     return max(low, min(high, value))
 
 
-class PlayerApi(PomodoroApiMixin):
+class PlayerApi:
     def __init__(self, config_dir: Path | None = None) -> None:
         base = config_dir or paths.CONFIG_DIR
         self.base = base
@@ -66,6 +69,9 @@ class PlayerApi(PomodoroApiMixin):
         self.stats = StatsStore(base / "stats")
         self.totals = TotalStore(base / "totals.json")
         self.state_path = base / "player.json"
+        self.pomodoro = PomodoroStore(base / "pomodoro.json")
+        self.pomo_sessions = SessionLog(base / "pomodoro-sessions.json")
+        self._pomo_media = MediaHub()
 
         self.warnings: list[str] = []
         self._lock = threading.RLock()
@@ -98,7 +104,9 @@ class PlayerApi(PomodoroApiMixin):
             rng=self._rng,
             hooks=Hooks(self._available, self._should_skip, self._on_auto_skip),
         )
-        self._init_pomodoro(base)
+        self.pomodoro_api = PlayerPomodoroApi(self)
+        self.pomodoro_api._serializable = False
+        self.pomodoro_api.load()
         self._restore()
 
     # ---------- 启动 ----------
@@ -163,7 +171,12 @@ class PlayerApi(PomodoroApiMixin):
 
     def pomodoro_running(self) -> bool:
         """番茄钟还没走完（完成页不算）：这时候关窗要先问一句。"""
-        return self._pomo_active is not None and not self._pomo_done
+        return self.pomodoro_api.running()
+
+    @property
+    def _pomo_session(self) -> PlayerSession | None:
+        """当前番茄钟用的独立队列；测试直接读它确认模式。"""
+        return self.pomodoro_api._pomo_session
 
     def on_closing(self) -> bool:
         """X、Alt+F4 都会走到这里；返回 False 取消这次关闭。
@@ -268,9 +281,9 @@ class PlayerApi(PomodoroApiMixin):
             chosen = self.playlists.get(uid)
             if chosen is None or chosen.hidden_in_player:
                 return self._snapshot()
-            if self._pomo_active is None:
+            if self.pomodoro_api.active is None:
                 # 点歌单就是回音乐视图：番茄钟详情不该继续占着主区域。
-                self._pomo_selected = None
+                self.pomodoro_api.clear_selected()
             if uid == self.session.playlist_uid and self.session.current_md5 is not None:
                 return self._snapshot()  # 点已选中的歌单不重置；没歌可播时允许重点重试
             self._recorder.reset_cache()
@@ -428,7 +441,7 @@ class PlayerApi(PomodoroApiMixin):
                 "pinned": self._title(pinned) if isinstance(pinned, str) else None,
             },
             "volume": float(self.settings.get("player", "volume", default=0.2)),
-            "pomodoros": self._pomodoro_snapshot(),
+            "pomodoros": self.pomodoro_api.snapshot(),
             "empty": self._empty_value(state["empty"]),
             "notice": self._notice_payload(state["notice"]),
             "warnings": list(self.warnings),
@@ -636,6 +649,85 @@ class PlayerApi(PomodoroApiMixin):
             md5 if isinstance(md5, str) else None,
             non_negative_int(position) if remember else 0,
         )
+
+
+    # ---------- 番茄钟（转发给服务对象） ----------
+
+    def select_pomodoro(self, uid: object) -> dict[str, Any]:
+        return self.pomodoro_api.select_pomodoro(uid)
+
+    def clear_pomodoro(self) -> dict[str, Any]:
+        return self.pomodoro_api.clear_pomodoro()
+
+    def pomodoro_start(self, uid: object, overrides: object = None) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_start(uid, overrides)
+
+    def pomodoro_phase(
+        self, index: object, overrides: object = None, previous: object = None
+    ) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_phase(index, overrides, previous)
+
+    def pomodoro_leave_phase(
+        self, previous: object = None, final: object = False
+    ) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_leave_phase(previous, final)
+
+    def pomodoro_set_phases(
+        self, focus: object = None, rest: object = None, previous: object = None
+    ) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_set_phases(focus, rest, previous)
+
+    def pomodoro_music_next(self, md5: object = "", played_ms: object = 0) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_music_next(md5, played_ms)
+
+    def pomodoro_music_ended(self, md5: object = "", played_ms: object = 0) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_music_ended(md5, played_ms)
+
+    def pomodoro_music_failed(self, md5: object = "", reason: object = "") -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_music_failed(md5, reason)
+
+    def pomodoro_music_playing(self, on: object = False) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_music_playing(on)
+
+    def pomodoro_report(
+        self,
+        uid: object,
+        focus_ms: object = 0,
+        rest_ms: object = 0,
+        completed: object = False,
+    ) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_report(uid, focus_ms, rest_ms, completed)
+
+    def pomodoro_set_volumes(
+        self,
+        music: object = VOLUME_DEFAULT["music"],
+        environment: object = VOLUME_DEFAULT["environment"],
+    ) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_set_volumes(music, environment)
+
+    def pomodoro_set_hud_scale(self, value: object = HUD_SCALE_DEFAULT) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_set_hud_scale(value)
+
+    def pomodoro_record_session(
+        self,
+        uid: object,
+        started_at: object = 0,
+        focus_ms: object = 0,
+        rest_ms: object = 0,
+    ) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_record_session(uid, started_at, focus_ms, rest_ms)
+
+    def pomodoro_finish(
+        self,
+        uid: object = "",
+        started_at: object = 0,
+        focus_ms: object = 0,
+        rest_ms: object = 0,
+    ) -> dict[str, Any]:
+        return self.pomodoro_api.pomodoro_finish(uid, started_at, focus_ms, rest_ms)
+
+    def set_fullscreen(self, on: object = False) -> dict[str, Any]:
+        return self.pomodoro_api.set_fullscreen(on)
 
     # ---------- 小工具 ----------
 

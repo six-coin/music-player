@@ -1,5 +1,11 @@
+import { call, qs, state } from "../../shared.js";
+import { renderAuthorList, renderTagList } from "./render-library.js";
+import { apply, applyNav } from "./render-overview.js";
+import { renderPlaylistList } from "./render-playlists.js";
+import { renderSelectionBar, renderSongList, renderSongs, visibleMusics } from "./render-songs.js";
+
 /* 分区跳转与「当前选中项」：所有点击最终都落到这里的几个函数上。 */
-async function goSection(section) {
+export async function goSection(section) {
   applyNav(section);
   const data = await call("select_section", section);
   if (data) apply(data);
@@ -21,7 +27,7 @@ async function goSection(section) {
 }
 
 /* 进入番茄分区时，如果上一个选中项还是歌曲 / 歌单，就落到总览。 */
-function isPomodoroKind(kind) {
+export function isPomodoroKind(kind) {
   return (
     kind === "pomodoro" ||
     kind === "duration_mode" ||
@@ -32,7 +38,7 @@ function isPomodoroKind(kind) {
   );
 }
 
-function animateDetail(id) {
+export function animateDetail(id) {
   const pane = qs("#" + id);
   if (!pane) return;
   pane.scrollTop = 0;
@@ -44,7 +50,7 @@ function animateDetail(id) {
 /* 切换条目时分两步：先只把列表的高亮挪过去，等新快照回来再画详情并播入场动画。
    如果先连详情一起画，用户会看到目标内容「啪」地出现，然后才从头播动画——
    看起来就是闪一下。 */
-async function selectMusic(md5) {
+export async function selectMusic(md5) {
   const same = state.activeKind === "music" && state.active === md5;
   state.active = md5;
   state.activeKind = "music";
@@ -58,7 +64,7 @@ async function selectMusic(md5) {
   if (!same) animateDetail("song-detail");
 }
 
-async function selectPlaylist(uid) {
+export async function selectPlaylist(uid) {
   const same = state.activeKind === "playlist" && state.active === uid;
   state.active = uid;
   state.activeKind = "playlist";
@@ -69,7 +75,7 @@ async function selectPlaylist(uid) {
   if (!same) animateDetail("playlist-detail");
 }
 
-async function selectTagGroup(uid) {
+export async function selectTagGroup(uid) {
   const same = state.activeKind === "tag_group" && state.active === uid;
   state.active = uid;
   state.activeKind = "tag_group";
@@ -80,7 +86,7 @@ async function selectTagGroup(uid) {
   if (!same) animateDetail("tag-detail");
 }
 
-async function selectAuthor(uid) {
+export async function selectAuthor(uid) {
   const same = state.activeKind === "author" && state.active === uid;
   state.active = uid;
   state.activeKind = "author";
@@ -91,7 +97,7 @@ async function selectAuthor(uid) {
   if (!same) animateDetail("author-detail");
 }
 
-function toggleSelection(md5) {
+export function toggleSelection(md5) {
   if (state.selection.has(md5)) state.selection.delete(md5);
   else state.selection.add(md5);
   state.active = md5;
@@ -99,7 +105,7 @@ function toggleSelection(md5) {
   renderSongs();
 }
 
-function selectRange(md5) {
+export function selectRange(md5) {
   const musics = visibleMusics();
   const from = musics.findIndex(function (item) {
     return item.md5 === state.anchor;

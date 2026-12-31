@@ -1,7 +1,12 @@
+import { applyStrings, bridge, call, loadStrings, state } from "../../shared.js";
+import { bindEvents } from "./events.js";
+import { setPlayingUI, tick } from "./playback.js";
+import { apply } from "./render.js";
+
 /* 启动：绑定事件、拉文案与快照，起计时器。 */
 /* ---------- 启动 ---------- */
 
-async function init() {
+export async function init() {
   bindEvents();
   await loadStrings();
   applyStrings();

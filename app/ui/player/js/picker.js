@@ -1,7 +1,10 @@
+import { T, call, esc, qs, state } from "../../shared.js";
+import { apply } from "./render.js";
+
 /* 「选一首循环」弹窗。 */
 /* ---------- 选歌弹窗 ---------- */
 
-async function openPicker() {
+export async function openPicker() {
   state.pickerOpen = true;
   state.pickerIndex = 0;
   window.clearTimeout(state.pickerCloseTimer);
@@ -13,7 +16,7 @@ async function openPicker() {
   qs("#picker-search").focus();
 }
 
-function closePicker() {
+export function closePicker() {
   state.pickerOpen = false;
   qs("#app").removeAttribute("inert");
   const picker = qs("#picker");
@@ -25,14 +28,14 @@ function closePicker() {
   }, 160);
 }
 
-async function loadPicker(query) {
+export async function loadPicker(query) {
   const result = await call("list_songs", query);
   state.pickerItems = (result && result.items) || [];
   state.pickerIndex = 0;
   renderPicker();
 }
 
-function renderPicker() {
+export function renderPicker() {
   const list = qs("#picker-list");
   if (!state.pickerItems.length) {
     list.innerHTML = '<div class="picker-empty">' + esc(T("player.pick.empty")) + "</div>";
@@ -63,7 +66,7 @@ function renderPicker() {
     .join("");
 }
 
-function movePicker(delta) {
+export function movePicker(delta) {
   if (!state.pickerItems.length) return;
   state.pickerIndex =
     (state.pickerIndex + delta + state.pickerItems.length) % state.pickerItems.length;
@@ -72,7 +75,7 @@ function movePicker(delta) {
   if (active) active.scrollIntoView({ block: "nearest" });
 }
 
-function choosePicker(index) {
+export function choosePicker(index) {
   const item = state.pickerItems[index];
   if (!item) return;
   closePicker();

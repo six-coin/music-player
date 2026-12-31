@@ -1,8 +1,10 @@
+import { esc } from "../../shared.js";
+
 /* 使用说明的 Markdown 渲染。
    只覆盖手册里实际用到的语法：标题、段落、列表、表格、代码块、引用、分隔线、
    粗体、行内代码、链接。没有引入第三方库——一份手册不值得一个依赖。 */
 
-function mdInline(text) {
+export function mdInline(text) {
   const codes = [];
   let out = esc(text).replace(/`([^`]+)`/g, function (match, code) {
     codes.push(code);
@@ -16,7 +18,7 @@ function mdInline(text) {
   return out;
 }
 
-function mdRow(line) {
+export function mdRow(line) {
   return line
     .trim()
     .replace(/^\|/, "")
@@ -27,7 +29,7 @@ function mdRow(line) {
     });
 }
 
-function renderMarkdown(text) {
+export function renderMarkdown(text) {
   const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
   const out = [];
   let paragraph = [];

@@ -1,5 +1,21 @@
+import { call, matchKey, qs, qsa, state } from "../../shared.js";
+import { cleanAuthors, flushPlaylistName, launchProgram, openCreateAuthor, openCreatePlaylist, openCreateTagGroup } from "./actions-library.js";
+import { flushPomodoroNameSave } from "./actions-pomodoro.js";
+import { confirmDeleteSongs, exportSongs, flushNameSave, openBatchPlaylist, openBatchTags } from "./actions-songs.js";
+import { managerKeys, musicByMd5 } from "./core.js";
+import { flushPomodoroDescriptionSave } from "./events-pomodoro.js";
+import { bindDropImport, doImport } from "./import.js";
+import { openIntegrity } from "./integrity.js";
+import { goSection, selectMusic, selectRange, toggleSelection } from "./navigation.js";
+import { renderRecent } from "./render-overview.js";
+import { changeDataDir, confirmClearStats, confirmFixOrphans, confirmResetSettings, openAboutReadme, resetDataDir, restartApp } from "./render-settings-about.js";
+import { browseImportDir, patchSetting, refreshStatus } from "./render-settings.js";
+import { renderSongList, renderSongs, visibleMusics } from "./render-songs.js";
+import { closeDrawer } from "./stats.js";
+import { closeMenu, closeModal, modalState, openMenu, songMenuItems, trapFocus } from "./ui-widgets.js";
+
 /* 外壳事件：导航、概览页签、全局点击分发、歌曲列表、搜索、多选条、弹窗与快捷键。 */
-function bindShellEvents() {
+export function bindShellEvents() {
   bindDropImport();
 
   qsa(".rail-item").forEach(function (item) {
@@ -183,7 +199,7 @@ function bindShellEvents() {
   qs("#modal-close").addEventListener("click", closeModal);
   qs("#modal").addEventListener("click", function (event) {
     // 只有点遮罩本身才算「点空白」；导入弹窗明确不允许这样关。
-    if (event.target === qs("#modal") && modalBackdropClosable) closeModal();
+    if (event.target === qs("#modal") && modalState.backdropClosable) closeModal();
   });
 
   document.addEventListener("keydown", function (event) {
@@ -212,7 +228,7 @@ function bindShellEvents() {
 }
 
 /* 只把还在防抖窗口里的编辑写下去，不动焦点：切到别的程序时不该把输入框抢走。 */
-function flushPendingTimers() {
+export function flushPendingTimers() {
   flushNameSave();
   flushPlaylistName();
   flushPomodoroNameSave();
@@ -221,7 +237,7 @@ function flushPendingTimers() {
 
 /* 真正要离开页面了：先让当前控件走一遍 blur / change（设置页的输入靠它落盘），
    再补一次防抖里的编辑。 */
-function flushPendingEdits() {
+export function flushPendingEdits() {
   const active = document.activeElement;
   if (active && active !== document.body && typeof active.blur === "function") {
     active.blur();
@@ -231,7 +247,7 @@ function flushPendingEdits() {
 
 /* 管理器自己的快捷键。默认交互（Esc 关弹窗、Tab 循环焦点、列表里的方向键）
    不在这里——它们跟着控件走，改了反而会坏。 */
-function runManagerShortcut(event) {
+export function runManagerShortcut(event) {
   const keys = managerKeys();
   if (matchKey(event, keys.search)) {
     goSection("songs");

@@ -1,5 +1,15 @@
+import { T, applyStrings, bridge, call, esc, loadStrings, qs, state } from "../../shared.js";
+import { bindLibraryEvents } from "./events-library.js";
+import { bindPanelEvents } from "./events-panels.js";
+import { bindPlaylistEvents } from "./events-playlists.js";
+import { bindPomodoroEvents } from "./events-pomodoro.js";
+import { bindShellEvents } from "./events-shell.js";
+import { renderMarkdown } from "./markdown.js";
+import { apply, renderSummary } from "./render-overview.js";
+import { closeModal, initSelects, openModal, selectMarkup, setupSortSelect } from "./ui-widgets.js";
+
 /* 启动：绑定全部事件、拉文案与快照，首次运行先走语言选择。 */
-function bindEvents() {
+export function bindEvents() {
   bindShellEvents();
   bindPlaylistEvents();
   bindLibraryEvents();
@@ -9,7 +19,7 @@ function bindEvents() {
 
 /* 首次运行的语言选择器：和设置页「通用 · 语言」用的是同一个自绘下拉框，
    不用原生 select——它的弹出层由系统绘制，深色模式下根本没法看。 */
-function firstRunLanguages(active) {
+export function firstRunLanguages(active) {
   const languages = (state.data && state.data.languages) || [];
   if (!languages.length) return "";
   return selectMarkup(
@@ -23,12 +33,12 @@ function firstRunLanguages(active) {
   );
 }
 
-function firstRunLanguage() {
+export function firstRunLanguage() {
   const select = qs("#firstrun-language");
   return select ? select.dataset.value : state.data.language;
 }
 
-async function runFirstRun() {
+export async function runFirstRun() {
   const data = state.data;
 
   openModal({
@@ -69,7 +79,7 @@ async function runFirstRun() {
   if (start) start.dataset.i18n = "firstrun.start";
 }
 
-async function previewLanguage(code) {
+export async function previewLanguage(code) {
   const result = await call("preview_language", code);
   if (!result) return;
   await loadStrings();
@@ -84,7 +94,7 @@ async function previewLanguage(code) {
   if (title) title.textContent = T("firstrun.title");
 }
 
-async function showFirstRunReadme(redirected) {
+export async function showFirstRunReadme(redirected) {
   const readme = await call("get_readme");
   const body =
     readme && readme.markdown
@@ -111,7 +121,7 @@ async function showFirstRunReadme(redirected) {
   });
 }
 
-function showRedirectNote(origin) {
+export function showRedirectNote(origin) {
   const key = "firstrun.origin." + origin;
   const label = (state.strings || {})[key] ? T(key) : origin;
   openModal({
@@ -125,7 +135,7 @@ function showRedirectNote(origin) {
   });
 }
 
-async function init() {
+export async function init() {
   bindEvents();
   initSelects();
   await loadStrings();

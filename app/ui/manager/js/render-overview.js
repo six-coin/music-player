@@ -1,12 +1,23 @@
+import { T, applyTheme, esc, formatDuration, qs, qsa, state, toast } from "../../shared.js";
+import { stopPomodoroAudition } from "./actions-pomodoro.js";
+import { captureView, formatSize, formatTime, musicByMd5, restoreView } from "./core.js";
+import { authorByUid, renderAuthors, renderTags, tagGroupByUid } from "./render-library.js";
+import { playlistByUid, renderPlaylists } from "./render-playlists.js";
+import { pomodoroBackgroundByUid, pomodoroEnvironmentByUid, pomodoroItemByUid, pomodoroModeByUid, pomodoroRingByUid, renderPomodoros } from "./render-pomodoro.js";
+import { renderSettings } from "./render-settings.js";
+import { loadActiveMusicStats, renderSongs } from "./render-songs.js";
+import { closeDrawer, refreshDrawer } from "./stats.js";
+import { refreshSortSelect } from "./ui-widgets.js";
+
 /* 概览页与总渲染入口：快照进来，先切视图，再把概览画出来。 */
 
-function showView(name) {
+export function showView(name) {
   qsa("[data-view]").forEach(function (view) {
     view.classList.toggle("is-hidden", view.dataset.view !== name);
   });
 }
 
-function applyNav(section) {
+export function applyNav(section) {
   qsa(".rail-item").forEach(function (item) {
     item.classList.toggle("is-active", item.dataset.section === section);
   });
@@ -23,7 +34,7 @@ function applyNav(section) {
   // 离开番茄分区时把内嵌试听停掉：它不属于底部试听条，没人会替它收尾。
   if (section !== "pomodoro") stopPomodoroAudition();
 }
-function renderSummary(data) {
+export function renderSummary(data) {
   const counts = data.counts || {};
   qs("#summary").textContent = T("overview.summary", {
     songs: counts.musics || 0,
@@ -32,7 +43,7 @@ function renderSummary(data) {
   });
 }
 
-function renderStats(data) {
+export function renderStats(data) {
   const counts = data.counts || {};
   const values = {
     musics: String(counts.musics || 0),
@@ -48,7 +59,7 @@ function renderStats(data) {
   });
 }
 
-function renderRecent(data) {
+export function renderRecent(data) {
   const list = qs("#recent");
   const overview = data.overview || {};
   const source = state.tab === "edited" ? overview.recent_edited : overview.recent_imported;
@@ -89,7 +100,7 @@ function renderRecent(data) {
   });
 }
 
-function renderIssues(data) {
+export function renderIssues(data) {
   const list = qs("#issues");
   const issues = (data.overview && data.overview.issues) || [];
   list.innerHTML = "";
@@ -120,14 +131,14 @@ function renderIssues(data) {
   });
 }
 
-function renderEmpty(data) {
+export function renderEmpty(data) {
   const counts = data.counts || {};
   const isEmpty = !counts.musics;
   qs("#overview-empty").hidden = !isEmpty;
   qs("#overview-columns").hidden = isEmpty;
 }
 
-function renderOverview(data) {
+export function renderOverview(data) {
   renderSummary(data);
   renderStats(data);
   renderRecent(data);
@@ -136,7 +147,7 @@ function renderOverview(data) {
 }
 /* ---------- 空状态 ---------- */
 
-const EMPTY_ICONS = {
+export const EMPTY_ICONS = {
   song: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   playlist: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   tag: '<path d="M20.59 13.41 12 22 2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"/><circle cx="7" cy="7" r="1.5"/>',
@@ -144,7 +155,7 @@ const EMPTY_ICONS = {
     '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
 };
 
-function emptyList(kind, title, hint, action) {
+export function emptyList(kind, title, hint, action) {
   return (
     '<li class="list-empty">' +
     '<svg class="empty-art" viewBox="0 0 24 24" aria-hidden="true">' +
@@ -161,7 +172,7 @@ function emptyList(kind, title, hint, action) {
 }
 /* ---------- 总渲染 ---------- */
 
-function apply(data) {
+export function apply(data) {
   // 只有完整快照才整页重绘：接口出错时可能只回一个 {ok:false}，
   // 拿它覆盖 state.data 会把当前分区一起抹掉。
   if (!data || !data.section) return;
@@ -197,7 +208,10 @@ function apply(data) {
   });
 
   if (data.section === "overview") renderOverview(data);
-  else if (data.section === "songs") renderSongs();
+  else if (data.section === "songs") {
+    renderSongs();
+    loadActiveMusicStats();
+  }
   else if (data.section === "playlists") renderPlaylists();
   else if (data.section === "tags") renderTags();
   else if (data.section === "authors") renderAuthors();
@@ -212,7 +226,7 @@ function apply(data) {
   if (data.message) toast(data.message, data.ok !== false);
 }
 
-function itemByKind(kind, uid) {
+export function itemByKind(kind, uid) {
   if (!uid) return null;
   if (kind === "music") return musicByMd5(uid);
   if (kind === "playlist") return playlistByUid(uid);

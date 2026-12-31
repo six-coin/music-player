@@ -1,7 +1,16 @@
+import { T, call, esc, formatDuration, qs, qsa, state, toast, watchTask } from "../../shared.js";
+import { dependencyMarkup } from "./actions-library.js";
+import { pomodoroLimit, snapshotDefaults } from "./core.js";
+import { apply } from "./render-overview.js";
+import { pomodoroBackgroundByUid, pomodoroEnvironmentByUid, pomodoroItemByUid, pomodoroItems, pomodoroModeByUid, pomodoroRingByUid } from "./render-pomodoro.js";
+import { patchSetting, settingValue } from "./render-settings.js";
+import { percent } from "./stats.js";
+import { closeModal, modalState, openMenu, openModal } from "./ui-widgets.js";
+
 /* 番茄钟的动作：新建、删除、导入、段编辑、内嵌试听。 */
 /* ---------- 名称 ---------- */
 
-function schedulePomodoroNameSave(input) {
+export function schedulePomodoroNameSave(input) {
   input.classList.remove("invalid");
   window.clearTimeout(state.pomoNameTimer);
   state.pomoNameTimer = window.setTimeout(function () {
@@ -10,7 +19,7 @@ function schedulePomodoroNameSave(input) {
   }, 420);
 }
 
-async function savePomodoroName(input) {
+export async function savePomodoroName(input) {
   if (!input) return;
   const value = input.value.trim();
   let result = null;
@@ -40,7 +49,7 @@ async function savePomodoroName(input) {
   }
 }
 
-async function flushPomodoroNameSave() {
+export async function flushPomodoroNameSave() {
   if (!state.pomoNameTimer) return;
   window.clearTimeout(state.pomoNameTimer);
   state.pomoNameTimer = null;
@@ -52,7 +61,7 @@ async function flushPomodoroNameSave() {
 
 /* ---------- 新建 ---------- */
 
-function openCreatePomodoro() {
+export function openCreatePomodoro() {
   openModal({
     title: T("pomodoro.create_item_title"),
     body:
@@ -87,7 +96,7 @@ function openCreatePomodoro() {
   });
 }
 
-function openCreateDurationMode() {
+export function openCreateDurationMode() {
   openModal({
     title: T("pomodoro.mode.create_title"),
     body:
@@ -128,7 +137,7 @@ function openCreateDurationMode() {
 
 /* 时长模式只支持奇数段，最后一段一定是专注段。
    添加一轮 = 在末尾追加「休息 + 专注」，仍然是奇数段并以专注收尾。 */
-async function pomodoroAddRound() {
+export async function pomodoroAddRound() {
   const mode = state.activeKind === "duration_mode" ? pomodoroModeByUid(state.active) : null;
   if (!mode) return;
   if (mode.segments.length + 2 > pomodoroLimit("mode_segments", [1, 99])[1]) {
@@ -150,7 +159,7 @@ async function pomodoroAddRound() {
 
 /* 删掉一整轮：这一轮的专注和它后面的休息一起删；如果它是最后一轮（只有专注），
    就连同它前面的那段休息一起删，剩下的仍然是奇数段。 */
-async function pomodoroRemoveRound(roundIndex) {
+export async function pomodoroRemoveRound(roundIndex) {
   const mode = state.activeKind === "duration_mode" ? pomodoroModeByUid(state.active) : null;
   if (!mode) return;
   const rounds = Math.ceil(mode.segments.length / 2);
@@ -169,7 +178,7 @@ async function pomodoroRemoveRound(roundIndex) {
   if (data) apply(data);
 }
 
-async function pomodoroUpdateSegment(index, minutes) {
+export async function pomodoroUpdateSegment(index, minutes) {
   const mode = state.activeKind === "duration_mode" ? pomodoroModeByUid(state.active) : null;
   if (!mode) return;
   const segmentRange = pomodoroLimit("segment_minutes", [1, 180]);
@@ -182,7 +191,7 @@ async function pomodoroUpdateSegment(index, minutes) {
 
 /* ---------- 删除 ---------- */
 
-function pomodoroReferrers(kind, uid) {
+export function pomodoroReferrers(kind, uid) {
   return pomodoroItems().filter(function (item) {
     if (kind === "duration_mode") return item.duration_mode === uid;
     if (kind === "background") return item.background === uid;
@@ -198,17 +207,17 @@ function pomodoroReferrers(kind, uid) {
   });
 }
 
-function pomodoroDeps(items) {
+export function pomodoroDeps(items) {
   return items.map(function (item) {
     return { kind: T("pomodoro.group.items"), name: item.name };
   });
 }
 
-function pomodoroDeleteLabel(kind) {
+export function pomodoroDeleteLabel(kind) {
   return T("pomodoro.delete." + kind);
 }
 
-function confirmDeletePomodoroThing(kind, uid) {
+export function confirmDeletePomodoroThing(kind, uid) {
   const item =
     kind === "pomodoro"
       ? pomodoroItemByUid(uid)
@@ -267,7 +276,7 @@ function confirmDeletePomodoroThing(kind, uid) {
   });
 }
 
-function openPomodoroMenu(kind, uid, anchor) {
+export function openPomodoroMenu(kind, uid, anchor) {
   openMenu(anchor, [
     {
       label: pomodoroDeleteLabel(kind),
@@ -280,7 +289,7 @@ function openPomodoroMenu(kind, uid, anchor) {
 
 /* ---------- 导入 ---------- */
 
-function pomodoroAssetLabel(kind) {
+export function pomodoroAssetLabel(kind) {
   return T(
     kind === "background"
       ? "pomodoro.import_background"
@@ -290,7 +299,7 @@ function pomodoroAssetLabel(kind) {
   );
 }
 
-async function importPomodoroAsset(kind) {
+export async function importPomodoroAsset(kind) {
   const picked = await call("browse_pomodoro_asset", kind);
   if (!picked || !picked.path) return;
   const info = await call("probe_pomodoro_source", picked.path);
@@ -306,7 +315,7 @@ async function importPomodoroAsset(kind) {
   openPomodoroSegmentModal(kind, picked.path, info);
 }
 
-function pomodoroSegmentBody(kind, info) {
+export function pomodoroSegmentBody(kind, info) {
   const seconds = Math.max(0, Math.round((info.duration_ms || 0) / 100) / 10);
   const note =
     kind === "environment" && (info.ext === "mp4" || info.ext === "m4a")
@@ -338,7 +347,7 @@ function pomodoroSegmentBody(kind, info) {
   );
 }
 
-function openPomodoroSegmentModal(kind, path, info) {
+export function openPomodoroSegmentModal(kind, path, info) {
   openModal({
     title: pomodoroAssetLabel(kind),
     wide: true,
@@ -384,7 +393,7 @@ function openPomodoroSegmentModal(kind, path, info) {
   });
 }
 
-function openPomodoroImportModal(taskId) {
+export function openPomodoroImportModal(taskId) {
   openModal({
     title: T("pomodoro.import.title"),
     body:
@@ -398,7 +407,7 @@ function openPomodoroImportModal(taskId) {
   runPomodoroImportTask(taskId);
 }
 
-function runPomodoroImportTask(taskId) {
+export function runPomodoroImportTask(taskId) {
   watchTask(taskId, {
     onRunning: function (task) {
       const percent = task.total ? Math.round((task.done / task.total) * 100) : 0;
@@ -429,7 +438,7 @@ function runPomodoroImportTask(taskId) {
       button.textContent = T("action.close");
       button.addEventListener("click", closeModal);
       actions.appendChild(button);
-      modalDismissible = true;
+      modalState.dismissible = true;
       qs("#modal-close").hidden = false;
       if (task.state !== "failed") {
         const data = await call("get_state");
@@ -438,7 +447,7 @@ function runPomodoroImportTask(taskId) {
     },
     onUnavailable: function () {
       qs("#pomo-import-line").textContent = T("pomodoro.import.failed");
-      modalDismissible = true;
+      modalState.dismissible = true;
       qs("#modal-close").hidden = false;
     },
   });
@@ -446,17 +455,17 @@ function runPomodoroImportTask(taskId) {
 
 /* ---------- 内嵌试听 ---------- */
 
-function pomoAuditionAudio() {
+export function pomoAuditionAudio() {
   return qs("#pomo-audition");
 }
 
-function stopPomodoroAuditionIfChanged(kind, uid) {
+export function stopPomodoroAuditionIfChanged(kind, uid) {
   if (!state.pomoAuditionUid) return;
   if ((kind === "ring" || kind === "environment") && state.pomoAuditionUid === uid) return;
   stopPomodoroAudition();
 }
 
-function stopPomodoroAudition() {
+export function stopPomodoroAudition() {
   const audio = pomoAuditionAudio();
   state.pomoAuditionUid = null;
   if (!audio) return;
@@ -466,14 +475,14 @@ function stopPomodoroAudition() {
   paintPomodoroAudition(false);
 }
 
-function paintPomodoroAudition(playing) {
+export function paintPomodoroAudition(playing) {
   const button = qs("[data-pomo-audition-toggle]");
   if (!button) return;
   button.dataset.playing = playing ? "true" : "false";
   button.setAttribute("aria-label", T(playing ? "pomodoro.audition.pause" : "pomodoro.audition.play"));
 }
 
-function togglePomodoroAudition() {
+export function togglePomodoroAudition() {
   const host = qs(".pomo-audition");
   const audio = pomoAuditionAudio();
   if (!host || !audio) return;
@@ -499,7 +508,7 @@ function togglePomodoroAudition() {
 }
 
 /* 番茄钟的试听与歌曲试听共用 audition.volume：两个入口调的是同一个音量。 */
-function applyPomodoroAuditionVolume(value, persist) {
+export function applyPomodoroAuditionVolume(value, persist) {
   const audio = pomoAuditionAudio();
   const volume = Math.min(1, Math.max(0, Number(value) / 100));
   if (audio) audio.volume = volume;
@@ -509,7 +518,7 @@ function applyPomodoroAuditionVolume(value, persist) {
   if (persist) patchSetting("audition.volume", volume);
 }
 
-function syncPomodoroAudition() {
+export function syncPomodoroAudition() {
   const audio = pomoAuditionAudio();
   const host = qs(".pomo-audition");
   if (!audio || !host) return;
@@ -524,7 +533,7 @@ function syncPomodoroAudition() {
   paintPomodoroAudition(!audio.paused);
 }
 
-function seekPomodoroAudition(value) {
+export function seekPomodoroAudition(value) {
   const audio = pomoAuditionAudio();
   if (!audio || !Number.isFinite(audio.duration) || !audio.duration) return;
   audio.currentTime = (Number(value) / 1000) * audio.duration;

@@ -1,70 +1,79 @@
-/* 番茄分区：左侧分组列表、总览、番茄钟 / 时长模式 / 资源详情。 */
+import { T, bindWheelVolume, esc, formatDuration, qs, state } from "../../shared.js";
+import { stopPomodoroAuditionIfChanged } from "./actions-pomodoro.js";
+import { formatSize, setPaneHTML } from "./core.js";
+import { pomodoroAudioMarkup, pomodoroBackgroundMarkup } from "./render-pomodoro-assets.js";
+import { pomodoroItemMarkup, pomodoroModeMarkup } from "./render-pomodoro-detail.js";
+import { pomodoroOverviewMarkup } from "./render-pomodoro-overview.js";
+import { selectMarkup } from "./ui-widgets.js";
+
+/* 番茄分区入口：数据索引、左侧分组列表、详情分发与总渲染。 *//* 番茄分区：左侧分组列表、总览、番茄钟 / 时长模式 / 资源详情。 */
 /* ---------- 数据索引 ---------- */
 
-function pomodoroData() {
+export function pomodoroData() {
   return (state.data && state.data.pomodoro) || {};
 }
 
-function pomodoroItems() {
+export function pomodoroItems() {
   return pomodoroData().items || [];
 }
 
-function pomodoroModes() {
+export function pomodoroModes() {
   return pomodoroData().duration_modes || [];
 }
 
-function pomodoroBackgrounds() {
+export function pomodoroBackgrounds() {
   return pomodoroData().backgrounds || [];
 }
 
-function pomodoroRings() {
+export function pomodoroRings() {
   return pomodoroData().rings || [];
 }
 
-function pomodoroEnvironments() {
+export function pomodoroEnvironments() {
   return pomodoroData().environments || [];
 }
 
-function pomodoroOptions() {
+export function pomodoroOptions() {
   return pomodoroData().options || {};
 }
 
 /* 播放记录按「新的在前」下发，这里不再排序。 */
-function pomodoroSessions() {
+
+export function pomodoroSessions() {
   return pomodoroData().sessions || [];
 }
 
-function pomodoroItemByUid(uid) {
+export function pomodoroItemByUid(uid) {
   return pomodoroItems().find(function (item) {
     return item.uid === uid;
   }) || null;
 }
 
-function pomodoroModeByUid(uid) {
+export function pomodoroModeByUid(uid) {
   return pomodoroModes().find(function (item) {
     return item.uid === uid;
   }) || null;
 }
 
-function pomodoroBackgroundByUid(uid) {
+export function pomodoroBackgroundByUid(uid) {
   return pomodoroBackgrounds().find(function (item) {
     return item.uid === uid;
   }) || null;
 }
 
-function pomodoroRingByUid(uid) {
+export function pomodoroRingByUid(uid) {
   return pomodoroRings().find(function (item) {
     return item.uid === uid;
   }) || null;
 }
 
-function pomodoroEnvironmentByUid(uid) {
+export function pomodoroEnvironmentByUid(uid) {
   return pomodoroEnvironments().find(function (item) {
     return item.uid === uid;
   }) || null;
 }
 
-function pomodoroGroupDefs() {
+export function pomodoroGroupDefs() {
   return [
     {
       kind: "pomodoro",
@@ -104,7 +113,7 @@ function pomodoroGroupDefs() {
   ];
 }
 
-function pomodoroRowSub(kind, item) {
+export function pomodoroRowSub(kind, item) {
   if (kind === "pomodoro") {
     return T("pomodoro.row.item_sub", {
       summary: item.summary || T("pomodoro.none"),
@@ -125,17 +134,18 @@ function pomodoroRowSub(kind, item) {
 }
 
 /* 详情里的下拉框用普通尺寸（不是筛选行那种小号），菜单与框同宽。 */
-function pomoSelect(attrs, options, value, disabled) {
+
+export function pomoSelect(attrs, options, value, disabled) {
   return selectMarkup(attrs, options, value, "", disabled ? "is-disabled" : "");
 }
 
 /* ---------- 左侧列表 ---------- */
 
-function pomodoroCollapsed(kind) {
+export function pomodoroCollapsed(kind) {
   return state.pomoCollapsed && state.pomoCollapsed[kind] === true;
 }
 
-function renderPomodoroNav() {
+export function renderPomodoroNav() {
   const host = qs("#pomodoro-nav");
   if (!host) return;
   const items = pomodoroItems();
@@ -196,7 +206,7 @@ function renderPomodoroNav() {
 
 /* ---------- 详情入口 ---------- */
 
-function pomodoroEmptyDetail() {
+export function pomodoroEmptyDetail() {
   return (
     '<div class="detail-empty">' +
     '<svg class="empty-art" viewBox="0 0 24 24" aria-hidden="true">' +
@@ -209,7 +219,7 @@ function pomodoroEmptyDetail() {
   );
 }
 
-function pomodoroHeader(title, sub, menuKind, uid) {
+export function pomodoroHeader(title, sub, menuKind, uid) {
   return (
     '<header class="detail-head"><div class="detail-title"><h2>' + esc(title) +
     '</h2><div class="detail-meta"><span>' + esc(sub) + "</span></div></div>" +
@@ -222,12 +232,11 @@ function pomodoroHeader(title, sub, menuKind, uid) {
   );
 }
 
-function renderPomodoroDetail() {
+export function renderPomodoroDetail() {
   const pane = qs("#pomodoro-detail");
   if (!pane) return;
   const kind = state.activeKind;
   const uid = state.active;
-  if (kind !== "pomodoro_audition") stopPomodoroAuditionIfChanged(kind, uid);
 
   if (kind === "pomodoro_overview") {
     setPaneHTML(pane, pomodoroOverviewMarkup());
@@ -258,497 +267,27 @@ function renderPomodoroDetail() {
     const asset = kind === "ring" ? pomodoroRingByUid(uid) : pomodoroEnvironmentByUid(uid);
     if (asset) {
       setPaneHTML(pane, pomodoroAudioMarkup(asset, kind));
-      bindWheelVolume(pane.querySelector("[data-pomo-audition-volume]"));
       return;
     }
   }
   setPaneHTML(pane, pomodoroEmptyDetail());
 }
 
-/* ---------- 总览 ---------- */
-
-function pomodoroStatCard(value, label) {
-  return (
-    '<div class="pomo-stat"><span class="pomo-stat-value">' + esc(value) +
-    '</span><span class="pomo-stat-label">' + esc(label) + "</span></div>"
-  );
-}
-
-function pomodoroRecentRows(rows, edited) {
-  if (!rows.length) {
-    return '<li class="row-empty">' + esc(T("pomodoro.overview.empty_recent")) + "</li>";
-  }
-  return rows
-    .map(function (row) {
-      const sub = edited
-        ? T("pomodoro.overview.edited_at", { time: formatDate(row.updated_at) })
-        : T("pomodoro.overview.used_time", {
-            focus: formatDuration(row.stats.focus_ms),
-            total: formatDuration(row.stats.total_ms),
-          });
-      return (
-        '<li class="row is-clickable" data-pomo-goto="' + esc(row.uid) + '" tabindex="0">' +
-        '<div class="row-body"><span class="row-title">' + esc(row.name) +
-        '</span><span class="row-sub">' + esc(row.summary || "") + " · " + esc(sub) +
-        "</span></div></li>"
-      );
-    })
-    .join("");
-}
-
-/* 播放记录：一条一行。番茄钟被删掉以后记录还在，这时直接显示记录里的 uid。 */
-function pomodoroSessionRows(rows) {
-  if (!rows.length) {
-    return '<li class="row-empty">' + esc(T("pomodoro.overview.empty_sessions")) + "</li>";
-  }
-  return rows
-    .map(function (row) {
-      const item = pomodoroItemByUid(row.uid);
-      const range = T("pomodoro.overview.session_range", {
-        start: formatDateTime(row.started_at),
-        end: formatDateTime(row.ended_at),
-      });
-      const times = T("pomodoro.overview.session_times", {
-        focus: formatDuration(row.focus_ms),
-        rest: formatDuration(row.rest_ms),
-      });
-      return (
-        '<li class="row"><div class="row-body"><span class="row-title">' +
-        esc(item ? item.name : row.uid) +
-        '</span><span class="row-sub">' + esc(range) + " · " + esc(times) +
-        "</span></div></li>"
-      );
-    })
-    .join("");
-}
-
-function pomodoroSessionsCard() {
-  const rows = pomodoroSessions();
-  return (
-    '<section class="card"><div class="card-tools"><h3 class="card-title">' +
-    esc(T("pomodoro.overview.sessions")) + '</h3><span class="row-time">' +
-    esc(T("pomodoro.overview.sessions_count", { count: rows.length })) + "</span></div>" +
-    '<ul class="rows rows--flush">' + pomodoroSessionRows(rows) + "</ul></section>"
-  );
-}
-
-function pomodoroOverviewMarkup() {
-  const data = pomodoroData();
-  const overview = data.overview || {};
-  const total = overview.total || {};
-  const counts = overview.counts || {};
-  const recentUsed = overview.recent_used || [];
-  const recentEdited = overview.recent_edited || [];
-  return (
-    '<header class="detail-head"><div class="detail-title"><h2>' +
-    esc(T("pomodoro.overview.title")) + '</h2><div class="detail-meta"><span>' +
-    esc(T("pomodoro.overview.sub")) + "</span></div></div></header>" +
-    '<section class="card"><div class="pomo-stat-grid">' +
-    pomodoroStatCard(formatDuration(total.total_ms), T("pomodoro.stat.total")) +
-    pomodoroStatCard(formatDuration(total.focus_ms), T("pomodoro.stat.focus")) +
-    pomodoroStatCard(formatDuration(total.rest_ms), T("pomodoro.stat.rest")) +
-    pomodoroStatCard(String(total.sessions || 0), T("pomodoro.stat.sessions")) +
-    "</div></section>" +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.overview.counts")) +
-    '</h3><div class="pomo-count-grid">' +
-    '<span>' + esc(T("pomodoro.group.items")) + " · " + (counts.items || 0) + "</span>" +
-    '<span>' + esc(T("pomodoro.group.duration_modes")) + " · " + (counts.duration_modes || 0) + "</span>" +
-    '<span>' + esc(T("pomodoro.group.backgrounds")) + " · " + (counts.backgrounds || 0) + "</span>" +
-    '<span>' + esc(T("pomodoro.group.rings")) + " · " + (counts.rings || 0) + "</span>" +
-    '<span>' + esc(T("pomodoro.group.environments")) + " · " + (counts.environments || 0) + "</span>" +
-    "</div></section>" +
-    '<section class="card"><div class="card-heading"><h3 class="card-title">' +
-    esc(T("pomodoro.overview.recent_used")) + "</h3></div>" +
-    '<ul class="rows rows--flush">' + pomodoroRecentRows(recentUsed, false) + "</ul></section>" +
-    '<section class="card"><div class="card-heading"><h3 class="card-title">' +
-    esc(T("pomodoro.overview.recent_edited")) + "</h3></div>" +
-    '<ul class="rows rows--flush">' + pomodoroRecentRows(recentEdited, true) + "</ul></section>" +
-    // 记录会一直变长，放在最后：上面的统计不用滚很久才看得到。
-    pomodoroSessionsCard()
-  );
-}
-
-/* ---------- 番茄钟详情 ---------- */
-
-function pomoField(label, control, hint) {
-  return (
-    '<div class="field-row"><span class="field-label">' + esc(label) + "</span>" +
-    '<div class="field-body">' + control +
-    (hint ? '<p class="detail-hint">' + esc(hint) + "</p>" : "") + "</div></div>"
-  );
-}
-
-function pomoPlaylistOptions() {
-  return noneFirstOptions(pomodoroOptions().playlists, "uid", "title");
-}
-
-function pomoBackgroundOptions() {
-  return noneFirstOptions(pomodoroBackgrounds(), "uid", "name");
-}
-
-function pomoRingOptions() {
-  return noneFirstOptions(pomodoroRings(), "uid", "name");
-}
-
-function pomoEnvironmentOptions() {
-  return noneFirstOptions(pomodoroEnvironments(), "uid", "name");
-}
-
-function pomoModeOptions() {
-  return pomodoroModeOptionsFor(pomodoroModes());
-}
-
-function pomoValueOptions(prefix, values) {
-  return pomodoroValueOptions(prefix, values);
-}
-
-/* 描述：番茄钟、时长模式、背景、提示音、环境音共用同一个文本域，
-   逐字符触发、420 ms 防抖后写盘。 */
-function pomoDescriptionField(id, value, attrs) {
-  return pomoField(
-    T("pomodoro.item.description"),
-    '<textarea class="input textarea" id="' + id + '" maxlength="2000" placeholder="' +
-      esc(T("pomodoro.item.description_placeholder")) + '" ' + attrs + ">" +
-      esc(value || "") + "</textarea>"
-  );
-}
-
-/* 一个时段只有「用哪张歌单」和「按什么顺序」：歌单选「无」就是不放，
-   不再单独存一个开关——省掉「开着播放却没选歌单」这种空转状态。 */
-function pomoPhaseCard(item, phase, title) {
-  const config = item[phase] || {};
-  return (
-    '<section class="card"><h3 class="card-title">' + esc(title) + "</h3>" +
-    pomoField(
-      T("pomodoro.item.playlist"),
-      pomoSelect(
-        'data-pomo-phase="' + phase + '" data-pomo-field="playlist"',
-        pomoPlaylistOptions(),
-        config.playlist || ""
-      )
-    ) +
-    pomoField(
-      T("pomodoro.item.order"),
-      pomoSelect(
-        'data-pomo-phase="' + phase + '" data-pomo-field="order"',
-        pomoValueOptions("pomodoro.order", pomodoroOptions().orders || []),
-        config.order || "shuffle"
-      )
-    ) +
-    "</section>"
-  );
-}
-
-function pomodoroItemMarkup(item) {
-  const modeOptions = pomoModeOptions();
-  const backgroundOptions = pomoBackgroundOptions();
-  return (
-    pomodoroHeader(
-      item.name,
-      T("pomodoro.row.item_sub", {
-        summary: item.summary || T("pomodoro.none"),
-        minutes: item.total_minutes || 0,
-      }),
-      "pomodoro",
-      item.uid
-    ) +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.basic")) + "</h3>" +
-    pomoField(
-      T("pomodoro.item.name"),
-      '<input class="input" id="pomodoro-name" value="' + esc(item.name) +
-        '" maxlength="120" data-pomo-name="' + esc(item.uid) + '">'
-    ) +
-    pomoDescriptionField(
-      "pomodoro-description",
-      item.description,
-      'data-pomo-description="' + esc(item.uid) + '"'
-    ) +
-    "</section>" +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.timing")) + "</h3>" +
-    pomoField(
-      T("pomodoro.item.duration_mode"),
-      pomoSelect(
-        'data-pomo-field="duration_mode"',
-        modeOptions,
-        item.duration_mode || ""
-      ),
-      item.summary ? T("pomodoro.item.mode_hint", { summary: item.summary }) : ""
-    ) +
-    "</section>" +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.background")) +
-    "</h3>" +
-    pomoField(
-      T("pomodoro.item.background"),
-      pomoSelect(
-        'data-pomo-field="background"',
-        backgroundOptions,
-        item.background || ""
-      )
-    ) +
-    pomoField(
-      T("pomodoro.item.background_mode"),
-      pomoSelect(
-        'data-pomo-field="background_mode"',
-        pomoValueOptions("pomodoro.bg_mode", pomodoroOptions().background_modes || []),
-        item.background_mode || "cover"
-      )
-    ) +
-    "</section>" +
-    pomoPhaseCard(item, "focus", T("pomodoro.item.focus_section")) +
-    pomoPhaseCard(item, "rest", T("pomodoro.item.rest_section")) +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.sound")) + "</h3>" +
-    pomoField(
-      T("pomodoro.item.ring"),
-      pomoSelect('data-pomo-field="ring"', pomoRingOptions(), item.ring || "")
-    ) +
-    pomoField(
-      T("pomodoro.item.environment"),
-      pomoSelect(
-        'data-pomo-field="environment"',
-        pomoEnvironmentOptions(),
-        item.environment || ""
-      ),
-      T("pomodoro.item.environment_hint")
-    ) +
-    "</section>" +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.appearance")) +
-    "</h3>" +
-    pomoField(
-      T("pomodoro.item.font"),
-      pomoSelect(
-        'data-pomo-field="font"',
-        pomoValueOptions("pomodoro.font", pomodoroOptions().fonts || []),
-        item.font || "system"
-      )
-    ) +
-    "</section>" +
-    pomodoroStatsCard(item.stats)
-  );
-}
-
-function pomodoroStatsCard(stats) {
-  const data = stats || {};
-  return (
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.stats")) +
-    '</h3><div class="pomo-stat-grid pomo-stat-grid--small">' +
-    pomodoroStatCard(formatDuration(data.focus_ms), T("pomodoro.stat.focus")) +
-    pomodoroStatCard(formatDuration(data.rest_ms), T("pomodoro.stat.rest")) +
-    pomodoroStatCard(formatDuration(data.total_ms), T("pomodoro.stat.total")) +
-    pomodoroStatCard(String(data.sessions || 0), T("pomodoro.stat.sessions")) +
-    "</div>" +
-    '<p class="detail-hint">' +
-    esc(
-      data.last_used_at
-        ? T("pomodoro.stat.last_used", { time: formatDate(data.last_used_at) })
-        : T("pomodoro.never_used")
-    ) +
-    "</p></section>"
-  );
-}
-
-/* ---------- 时长模式详情 ---------- */
-
-function pomoModeSegmentRow(index, minutes, focus) {
-  const segmentRange = pomodoroLimit("segment_minutes", [1, 180]);
-  return (
-    '<div class="pomo-seg-row" data-pomo-segment-row="1" data-pomo-segment="' + index + '">' +
-    '<span class="pomo-seg-type' + (focus ? " is-focus" : "") + '">' +
-    esc(T(focus ? "pomodoro.mode.focus" : "pomodoro.mode.rest")) + "</span>" +
-    '<input class="input pomo-seg-input" type="number" min="' + segmentRange[0] +
-    '" max="' + segmentRange[1] + '" step="1" value="' +
-    minutes + '" data-pomo-segment-minutes="' + index + '">' +
-    '<span class="pomo-seg-unit">' + esc(T("pomodoro.mode.minutes")) + "</span>" +
-    "</div>"
-  );
-}
-
-/* 时长模式只支持奇数段：每一轮是「专注 + 休息」，最后一轮只有专注。
-   顺序固定交替，拖拽手柄没有意义，所以这里按轮分组：整轮增删、每段改分钟数。 */
-function pomodoroModeMarkup(mode) {
-  const segments = mode.segments || [];
-  const rounds = Math.max(1, Math.ceil(segments.length / 2));
-  const blocks = [];
-  for (let round = 0; round < rounds; round += 1) {
-    const focusIndex = round * 2;
-    const restIndex = focusIndex + 1;
-    const rows = [pomoModeSegmentRow(focusIndex, segments[focusIndex], true)];
-    if (restIndex < segments.length) {
-      rows.push(pomoModeSegmentRow(restIndex, segments[restIndex], false));
-    }
-    blocks.push(
-      '<div class="pomo-round" data-pomo-round="' + round + '">' +
-        '<div class="pomo-round-head"><span class="pomo-round-title">' +
-        esc(T("pomodoro.mode.round", { index: round + 1 })) + "</span>" +
-        (rounds > 1
-          ? '<button class="icon-btn pomo-round-remove" type="button" data-pomo-remove-round="' +
-            round + '" aria-label="' + esc(T("pomodoro.mode.remove_round")) + '" title="' +
-            esc(T("pomodoro.mode.remove_round")) + '">×</button>'
-          : "") +
-        "</div>" +
-        '<div class="pomo-round-rows">' + rows.join("") + "</div>" +
-        "</div>"
-    );
-  }
-  const canAdd = segments.length + 2 <= pomodoroLimit("mode_segments", [1, 99])[1];
-  return (
-    pomodoroHeader(
-      mode.name,
-      T("pomodoro.row.mode_sub", { summary: mode.summary, minutes: mode.total_minutes }),
-      "duration_mode",
-      mode.uid
-    ) +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.basic")) + "</h3>" +
-    pomoField(
-      T("pomodoro.mode.name"),
-      '<input class="input" id="pomodoro-mode-name" value="' + esc(mode.name) +
-        '" maxlength="120" data-pomo-mode-name="' + esc(mode.uid) + '">'
-    ) +
-    pomoDescriptionField(
-      "pomodoro-mode-description",
-      mode.description,
-      'data-pomo-mode-description="' + esc(mode.uid) + '"'
-    ) +
-    "</section>" +
-    '<section class="card"><div class="card-tools"><h3 class="card-title">' +
-    esc(T("pomodoro.mode.segments")) + " · " +
-    esc(T("pomodoro.mode.total", { minutes: mode.total_minutes })) +
-    '</h3><button class="btn soft small" type="button" data-pomo-add-round="1"' +
-    (canAdd ? "" : " disabled") + ">" +
-    esc(T("pomodoro.mode.add_round")) + "</button></div>" +
-    '<div class="pomo-seg-list">' + blocks.join("") + "</div>" +
-    '<p class="detail-hint">' + esc(T("pomodoro.mode.segments_hint")) + "</p></section>"
-  );
-}
-
-/* ---------- 资源详情 ---------- */
-
-function pomodoroBackgroundMarkup(background) {
-  const preview = background.exists
-    ? background.kind === "video"
-      ? '<video src="' + esc(background.url) + '" controls muted preload="metadata"></video>'
-      : '<img src="' + esc(background.url) + '" alt="">'
-    : '<p class="row-empty">' + esc(T("pomodoro.background.missing")) + "</p>";
-  return (
-    pomodoroHeader(
-      background.name,
-      T(background.kind === "video" ? "pomodoro.background.video" : "pomodoro.background.image") +
-        " · " + formatSize(background.size),
-      "background",
-      background.uid
-    ) +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.basic")) + "</h3>" +
-    pomoField(
-      T("pomodoro.asset.name"),
-      '<input class="input" id="pomodoro-asset-name" value="' + esc(background.name) +
-        '" maxlength="120" data-pomo-asset-name="' + esc(background.uid) +
-        '" data-pomo-asset-kind="background">'
-    ) +
-    pomoDescriptionField(
-      "pomodoro-asset-description",
-      background.description,
-      'data-pomo-asset-description="' + esc(background.uid) +
-        '" data-pomo-asset-kind="background"'
-    ) +
-    "</section>" +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.background.preview")) +
-    '</h3><div class="pomo-preview">' + preview + "</div></section>" +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.asset.info")) + "</h3>" +
-    pomoField(
-      T("pomodoro.asset.format"),
-      '<span class="path-text">' +
-        esc(
-          T(
-            background.kind === "video"
-              ? "pomodoro.background.video"
-              : "pomodoro.background.image"
-          )
-        ) +
-        "</span>"
-    ) +
-    (background.kind === "video"
-      ? pomoField(
-          T("pomodoro.asset.dimensions"),
-          '<span class="path-text">' + background.width + " × " + background.height + "</span>"
-        )
-      : "") +
-    pomoField(
-      T("pomodoro.asset.duration"),
-      '<span class="path-text">' + esc(formatDuration(background.duration_ms)) + "</span>"
-    ) +
-    pomoField(
-      T("pomodoro.asset.size"),
-      '<span class="path-text">' + esc(formatSize(background.size)) + "</span>"
-    ) +
-    pomoField(T("pomodoro.asset.file"), '<span class="path-text">' + esc(background.file) + "</span>") +
-    "</section>"
-  );
-}
-
-function pomodoroAuditionMarkup(asset) {
-  const configured = Number(settingValue("audition.volume"));
-  const volume = Number.isFinite(configured) ? Math.min(1, Math.max(0, configured)) : (snapshotDefaults().audition_volume ?? 0.2);
-  return (
-    '<div class="pomo-audition" data-pomo-audition="1" data-audition-url="' + esc(asset.url) +
-    '" data-audition-uid="' + esc(asset.uid) + '">' +
-    '<button class="icon-btn pomo-audition-toggle" type="button" data-pomo-audition-toggle="1" ' +
-    'data-playing="false" aria-label="' + esc(T("pomodoro.audition.play")) + '">' +
-    '<svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
-    '<svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>' +
-    "</button>" +
-    '<span class="pomo-audition-time" data-pomo-audition-current>0:00</span>' +
-    '<input class="range pomo-audition-seek" type="range" min="0" max="1000" value="0" ' +
-    'data-pomo-audition-seek="1" aria-label="' + esc(T("pomodoro.audition.seek")) + '">' +
-    '<span class="pomo-audition-time" data-pomo-audition-total>' +
-    esc(formatDuration(asset.duration_ms)) + "</span>" +
-    '<input class="range pomo-audition-vol" type="range" min="0" max="100" step="1" value="' +
-    Math.round(volume * 100) +
-    '" data-pomo-audition-volume="1" aria-label="' +
-    esc(T("pomodoro.audition.volume")) + '">' +
-    "</div>"
-  );
-}
-
-function pomodoroAudioMarkup(asset, kind) {
-  const title = T(kind === "ring" ? "pomodoro.group.rings" : "pomodoro.group.environments");
-  return (
-    pomodoroHeader(asset.name, title + " · " + formatDuration(asset.duration_ms), kind, asset.uid) +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.item.basic")) + "</h3>" +
-    pomoField(
-      T("pomodoro.asset.name"),
-      '<input class="input" id="pomodoro-asset-name" value="' + esc(asset.name) +
-        '" maxlength="120" data-pomo-asset-name="' + esc(asset.uid) +
-        '" data-pomo-asset-kind="' + esc(kind) + '">'
-    ) +
-    pomoDescriptionField(
-      "pomodoro-asset-description",
-      asset.description,
-      'data-pomo-asset-description="' + esc(asset.uid) +
-        '" data-pomo-asset-kind="' + esc(kind) + '"'
-    ) +
-    "</section>" +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.audition.title")) +
-    '</h3><div class="pomo-audition-host" id="pomodoro-audition-host">' +
-    (asset.exists ? pomodoroAuditionMarkup(asset) : '<p class="row-empty">' +
-      esc(T("pomodoro.asset.missing")) + "</p>") +
-    "</div></section>" +
-    '<section class="card"><h3 class="card-title">' + esc(T("pomodoro.asset.info")) + "</h3>" +
-    pomoField(T("pomodoro.asset.format"), '<span class="path-text">' + esc(asset.ext) + "</span>") +
-    pomoField(
-      T("pomodoro.asset.duration"),
-      '<span class="path-text">' + esc(formatDuration(asset.duration_ms)) + "</span>"
-    ) +
-    pomoField(
-      T("pomodoro.asset.size"),
-      '<span class="path-text">' + esc(formatSize(asset.size)) + "</span>"
-    ) +
-    pomoField(T("pomodoro.asset.file"), '<span class="path-text">' + esc(asset.file) + "</span>") +
-    "</section>"
-  );
-}
-
 /* ---------- 总渲染 ---------- */
 
-function renderPomodoros() {
+/* 渲染只负责把 HTML 放进面板；停掉过期的内嵌试听、给新出现的音量滑杆绑滚轮
+   这类副作用集中在这里，避免纯拼 HTML 的代码顺手改全局状态。 */
+export function bindPomodoroDetailControls() {
+  const kind = state.activeKind;
+  if ((kind === "ring" || kind === "environment") && state.active) {
+    const pane = qs("#pomodoro-detail");
+    if (pane) bindWheelVolume(pane.querySelector("[data-pomo-audition-volume]"));
+  }
+}
+
+export function renderPomodoros() {
+  stopPomodoroAuditionIfChanged(state.activeKind, state.active);
   renderPomodoroNav();
   renderPomodoroDetail();
+  bindPomodoroDetailControls();
 }

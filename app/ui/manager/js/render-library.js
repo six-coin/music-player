@@ -1,7 +1,11 @@
+import { T, esc, formatDuration, qs, state } from "../../shared.js";
+import { sortedAuthors } from "./core.js";
+import { emptyList } from "./render-overview.js";
+
 /* 标签与作者分区：列表与详情。 */
 /* ---------- 标签 ---------- */
 
-function tagGroupByUid(uid) {
+export function tagGroupByUid(uid) {
   return (
     ((state.data && state.data.library.tag_groups) || []).find(function (item) {
       return item.uid === uid;
@@ -9,7 +13,7 @@ function tagGroupByUid(uid) {
   );
 }
 
-function visibleTagGroups() {
+export function visibleTagGroups() {
   const list = (state.data && state.data.library.tag_groups) || [];
   const query = state.tagQuery.trim().toLowerCase();
   if (!query) return list;
@@ -21,14 +25,14 @@ function visibleTagGroups() {
   });
 }
 
-function tagFlags(group) {
+export function tagFlags(group) {
   const flags = [];
   if (group.compulsory) flags.push(T("tag.compulsory"));
   if (group.unique) flags.push(T("tag.unique"));
   return flags;
 }
 
-function renderTagList() {
+export function renderTagList() {
   const list = qs("#tag-list");
   const total = ((state.data && state.data.library.tag_groups) || []).length;
   const items = visibleTagGroups();
@@ -63,7 +67,7 @@ function renderTagList() {
     .join("");
 }
 
-function renderTagDetail() {
+export function renderTagDetail() {
   const pane = qs("#tag-detail");
   const group =
     state.activeKind === "tag_group" && state.active ? tagGroupByUid(state.active) : null;
@@ -141,13 +145,13 @@ function renderTagDetail() {
     "</form></section>";
 }
 
-function renderTags() {
+export function renderTags() {
   renderTagList();
   renderTagDetail();
 }
 /* ---------- 作者 ---------- */
 
-function authorByUid(uid) {
+export function authorByUid(uid) {
   return (
     ((state.data && state.data.library.authors) || []).find(function (item) {
       return item.uid === uid;
@@ -155,7 +159,7 @@ function authorByUid(uid) {
   );
 }
 
-function visibleAuthors() {
+export function visibleAuthors() {
   const list = sortedAuthors();
   const query = state.authorQuery.trim().toLowerCase();
   if (!query) return list;
@@ -164,7 +168,7 @@ function visibleAuthors() {
   });
 }
 
-function renderAuthorList() {
+export function renderAuthorList() {
   const list = qs("#author-list");
   const all = (state.data && state.data.library.authors) || [];
   const total = all.length;
@@ -208,7 +212,7 @@ function renderAuthorList() {
     .join("");
 }
 
-function renderAuthorDetail() {
+export function renderAuthorDetail() {
   const pane = qs("#author-detail");
   const author = state.activeKind === "author" && state.active ? authorByUid(state.active) : null;
 
@@ -261,7 +265,7 @@ function renderAuthorDetail() {
     '<ul class="entry-list entry-list--works">' + rows + "</ul></section>";
 }
 
-function renderAuthors() {
+export function renderAuthors() {
   renderAuthorList();
   renderAuthorDetail();
 }

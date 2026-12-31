@@ -1,14 +1,19 @@
+import { T, call, esc, qs, state, toast, watchTask } from "../../shared.js";
+import { apply } from "./render-overview.js";
+import { percent } from "./stats.js";
+import { closeModal, modalState, openModal } from "./ui-widgets.js";
+
 /* 导入：单文件进度、批量向导三步。 */
 /* ---------- 导入 ---------- */
 
-async function doImport() {
+export async function doImport() {
   const result = await call("browse_import");
   if (!result || !result.paths || !result.paths.length) return;
   await importPaths(result.paths);
 }
 
 /* 单个文件直接导入并显示进度；多个文件进批量向导。选文件与拖入共用这一条路。 */
-async function importPaths(paths) {
+export async function importPaths(paths) {
   if (!paths || !paths.length) return;
   if (paths.length === 1) {
     const started = await call("start_import", paths);
@@ -24,26 +29,26 @@ async function importPaths(paths) {
 
 /* 整个窗口任意位置都能接收拖入的文件。真实路径由 Python 侧的 DOM drop
    监听拿到（WebView2 的 File 对象没有路径），再回调这里继续走导入流程。 */
-function isFileDrag(event) {
+export function isFileDrag(event) {
   const transfer = event.dataTransfer;
   if (!transfer) return false;
   const types = transfer.types ? Array.prototype.slice.call(transfer.types) : [];
   return types.indexOf("Files") !== -1;
 }
 
-function setDropOverlay(visible) {
+export function setDropOverlay(visible) {
   const overlay = qs("#drop-overlay");
   if (!overlay) return;
   overlay.hidden = !visible;
   overlay.classList.toggle("is-visible", !!visible);
 }
 
-function modalIsOpen() {
+export function modalIsOpen() {
   const modal = qs("#modal");
   return !!modal && !modal.hidden;
 }
 
-function bindDropImport() {
+export function bindDropImport() {
   let depth = 0;
   document.addEventListener("dragenter", function (event) {
     if (!isFileDrag(event) || modalIsOpen()) return;
@@ -73,7 +78,7 @@ function bindDropImport() {
   });
 }
 
-async function handleDroppedFiles(paths) {
+export async function handleDroppedFiles(paths) {
   if (!Array.isArray(paths) || !paths.length) return;
   if (modalIsOpen()) return;
   const accepted = paths.filter(function (item) {
@@ -87,7 +92,7 @@ async function handleDroppedFiles(paths) {
 }
 window.handleDroppedFiles = handleDroppedFiles;
 
-function progressMarkup() {
+export function progressMarkup() {
   return (
     '<p class="progress-text" id="import-line"></p>' +
     '<div class="progress"><div class="progress-bar" id="import-bar"></div></div>' +
@@ -95,7 +100,7 @@ function progressMarkup() {
   );
 }
 
-function openImportModal(taskId) {
+export function openImportModal(taskId) {
   openModal({
     title: T("import.title"),
     body: progressMarkup(),
@@ -106,7 +111,7 @@ function openImportModal(taskId) {
   runImportTask(taskId, []);
 }
 
-function runImportTask(taskId, tagUids) {
+export function runImportTask(taskId, tagUids) {
   watchTask(taskId, {
     onRunning: function (task) {
       const percent = task.total ? Math.round((task.done / task.total) * 100) : 0;
@@ -122,13 +127,13 @@ function runImportTask(taskId, tagUids) {
     },
     onUnavailable: function () {
       qs("#import-line").textContent = T("import.failed");
-      modalDismissible = true;
+      modalState.dismissible = true;
       qs("#modal-close").hidden = false;
     },
   });
 }
 
-async function finishImport(task, tagUids) {
+export async function finishImport(task, tagUids) {
   qs("#import-line").textContent = T("import.done");
   qs("#import-bar").style.width = "100%";
 
@@ -158,7 +163,7 @@ async function finishImport(task, tagUids) {
   button.textContent = T("action.close");
   button.addEventListener("click", closeModal);
   actions.appendChild(button);
-  modalDismissible = true;
+  modalState.dismissible = true;
   qs("#modal-close").hidden = false;
 
   let data = null;
@@ -175,9 +180,9 @@ async function finishImport(task, tagUids) {
 }
 /* ---------- 批量导入向导 ---------- */
 
-const wizard = { rows: [], tags: new Set(), step: 1 };
+export const wizard = { rows: [], tags: new Set(), step: 1 };
 
-function openWizard(items) {
+export function openWizard(items) {
   wizard.rows = items.map(function (item) {
     return {
       path: item.path,
@@ -191,7 +196,7 @@ function openWizard(items) {
   renderWizard();
 }
 
-function renderWizard() {
+export function renderWizard() {
   const step = wizard.step;
   const stepNames = {
     1: T("import.step_files"),
@@ -243,7 +248,7 @@ function renderWizard() {
   });
 }
 
-function wizardFiles() {
+export function wizardFiles() {
   if (!wizard.rows.length) {
     return '<p class="row-empty">' + esc(T("import.empty")) + "</p>";
   }
@@ -272,7 +277,7 @@ function wizardFiles() {
   );
 }
 
-function wizardTags() {
+export function wizardTags() {
   const groups = state.data.library.tag_groups || [];
   if (!groups.length) {
     return '<p class="row-empty">' + esc(T("batch.no_tags")) + "</p>";
@@ -297,7 +302,7 @@ function wizardTags() {
   return '<p class="modal-note">' + esc(T("import.tags_note")) + "</p>" + sections;
 }
 
-function wizardConfirm() {
+export function wizardConfirm() {
   const rows = wizard.rows
     .map(function (row) {
       const title = row.title.trim() || row.filename;
@@ -313,7 +318,7 @@ function wizardConfirm() {
   );
 }
 
-function mountWizard(step) {
+export function mountWizard(step) {
   const body = qs("#modal-body");
   if (step === 1) {
     body.oninput = function (event) {
@@ -344,7 +349,7 @@ function mountWizard(step) {
   }
 }
 
-async function runWizardImport() {
+export async function runWizardImport() {
   const items = wizard.rows.map(function (row) {
     return {
       path: row.path,

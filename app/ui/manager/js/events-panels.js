@@ -1,5 +1,15 @@
+import { T, applyStrings, bindWheelVolume, call, keySpec, loadStrings, qs, qsa, state, toast } from "../../shared.js";
+import { auditionAudio, auditionStop, flushNameSave, openAuthorPicker, scheduleNameSave, syncAudition } from "./actions-songs.js";
+import { musicByMd5 } from "./core.js";
+import { apply } from "./render-overview.js";
+import { applyDataDir } from "./render-settings-about.js";
+import { beginKeyCapture, endKeyCapture, keyDefaults, patchPomodoroPref, patchSetting, renderSettings, resetKeyGroup, saveKey } from "./render-settings.js";
+import { renderSongList, syncSongTagFlags, syncTagGroup } from "./render-songs.js";
+import { closeDrawer, confirmClearPlaylistStats, confirmClearSongStats, percent } from "./stats.js";
+import { openMenu, songMenuItems } from "./ui-widgets.js";
+
 /* 试听条、设置页、统计抽屉、歌曲详情的事件绑定。 */
-function bindPanelEvents() {
+export function bindPanelEvents() {
   /* ---------- 试听条 ---------- */
 
   qs("#audition-toggle").addEventListener("click", function () {

@@ -1,5 +1,13 @@
+import { T, bindDragSort, call, delay, qs, state } from "../../shared.js";
+import { confirmDeletePlaylist, flushPlaylistName, openCreatePlaylist, openPlaylistPreview, openSongPicker, openValuePicker, schedulePlaylistNameSave } from "./actions-library.js";
+import { selectPlaylist } from "./navigation.js";
+import { apply } from "./render-overview.js";
+import { adaptationDefaults, playlistByUid, renderPlaylistDetail, renderPlaylistList } from "./render-playlists.js";
+import { openStatsDrawer } from "./stats.js";
+import { openMenu } from "./ui-widgets.js";
+
 /* 歌单分区的事件绑定。 */
-function bindPlaylistEvents() {
+export function bindPlaylistEvents() {
   qs("#btn-new-playlist").addEventListener("click", openCreatePlaylist);
 
   qs("#playlist-list").addEventListener("click", function (event) {

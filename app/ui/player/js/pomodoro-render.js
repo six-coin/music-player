@@ -1,34 +1,37 @@
+import { T, applySelectValue, closeOpenSelects, esc, formatDuration, noneFirstOptions, pomodoroModeOptionsFor, pomodoroValueOptions, qs, renderSelectMarkup, state, stepSelectOption, toggleSelectOpen } from "../../shared.js";
+import { pomo } from "./pomodoro-state.js";
+
 /* 番茄钟的列表与详情渲染。计时层在 pomodoro.js 里。 */
 /* ---------- 数据 ---------- */
 
-function pomodoroData() {
+export function pomodoroData() {
   return (state.data && state.data.pomodoros) || {};
 }
 
-function pomodoroItems() {
+export function pomodoroItems() {
   return pomodoroData().items || [];
 }
 
-function pomodoroSelected() {
+export function pomodoroSelected() {
   return pomodoroData().selected || null;
 }
 
-function pomodoroOptions() {
+export function pomodoroOptions() {
   return pomodoroData().options || {};
 }
 
-function pomodoroPreferences() {
+export function pomodoroPreferences() {
   return pomodoroData().preferences || {};
 }
 
-function pomodoroSelectedUid() {
+export function pomodoroSelectedUid() {
   const selected = pomodoroSelected();
   return selected ? selected.uid : null;
 }
 
 /* ---------- 列表 ---------- */
 
-function renderPomodoros() {
+export function renderPomodoros() {
   const head = qs("#pomodoro-head");
   const list = qs("#pomodoros");
   if (!head || !list) return;
@@ -56,19 +59,19 @@ function renderPomodoros() {
 
 /* ---------- 详情 ---------- */
 
-function pomoOverrideValue(key, fallback) {
+export function pomoOverrideValue(key, fallback) {
   return state.pomoOverrides && state.pomoOverrides[key] !== undefined
     ? state.pomoOverrides[key]
     : fallback;
 }
 
-function pomoPhaseValue(phase, key, fallback) {
+export function pomoPhaseValue(phase, key, fallback) {
   const overrides = state.pomoOverrides || {};
   const nested = overrides[phase] || {};
   return nested[key] !== undefined ? nested[key] : fallback;
 }
 
-const PLAYER_SELECT = {
+export const PLAYER_SELECT = {
   root: "pomo-select",
   option: "pomo-option",
   activeClass: "is-active",
@@ -77,28 +80,28 @@ const PLAYER_SELECT = {
   arrow: "pomo-select-arrow",
 };
 
-function pomoSelect(attr, options, value, disabled) {
+export function pomoSelect(attr, options, value, disabled) {
   const rootClass = "pomo-select" + (disabled ? " is-disabled" : "");
   return renderSelectMarkup(attr, options, value, PLAYER_SELECT, rootClass);
 }
 
-function pomoSetSelectValue(select, value, notify) {
+export function pomoSetSelectValue(select, value, notify) {
   applySelectValue(select, value, notify, PLAYER_SELECT);
 }
 
-function pomoCloseSelects(except) {
+export function pomoCloseSelects(except) {
   closeOpenSelects(except, PLAYER_SELECT);
 }
 
-function pomoToggleSelect(select) {
+export function pomoToggleSelect(select) {
   toggleSelectOpen(select, PLAYER_SELECT);
 }
 
-function pomoStepSelect(select, delta) {
+export function pomoStepSelect(select, delta) {
   stepSelectOption(select, delta, PLAYER_SELECT);
 }
 
-function pomoInitSelects() {
+export function pomoInitSelects() {
   document.addEventListener("click", function (event) {
     const option = event.target.closest(".pomo-option");
     if (option) {
@@ -142,23 +145,23 @@ function pomoInitSelects() {
   });
 }
 
-function pomoPlaylistOptions() {
+export function pomoPlaylistOptions() {
   return noneFirstOptions(pomodoroOptions().playlists, "uid", "title");
 }
 
-function pomoAssetOptions(list) {
+export function pomoAssetOptions(list) {
   return noneFirstOptions(list, "uid", "name");
 }
 
-function pomoModeOptions() {
+export function pomoModeOptions() {
   return pomodoroModeOptionsFor(pomodoroOptions().duration_modes);
 }
 
-function pomoValueOptions(prefix, values) {
+export function pomoValueOptions(prefix, values) {
   return pomodoroValueOptions(prefix, values);
 }
 
-function pomoDetailRow(label, control) {
+export function pomoDetailRow(label, control) {
   return (
     '<div class="pomo-detail-row"><span class="pomo-detail-label">' + esc(label) +
     "</span>" + control + "</div>"
@@ -166,7 +169,7 @@ function pomoDetailRow(label, control) {
 }
 
 /* 一个时段只有「用哪张歌单」和「按什么顺序」：歌单选「无」就是这个时段不放。 */
-function pomoPhaseBlock(selected, phase, title) {
+export function pomoPhaseBlock(selected, phase, title) {
   const config = selected[phase] || {};
   return (
     '<div class="pomo-detail-section"><h3>' + esc(title) + "</h3>" +
@@ -191,7 +194,7 @@ function pomoPhaseBlock(selected, phase, title) {
 }
 
 /* 左下角计时器的整体比例：范围来自后端快照（默认 20%–500%）。 */
-function pomoScaleBounds() {
+export function pomoScaleBounds() {
   const prefs = pomodoroPreferences();
   const min = Math.round((Number(prefs.hud_scale_min) || 0.2) * 100);
   const max = Math.round((Number(prefs.hud_scale_max) || 5) * 100);
@@ -199,17 +202,17 @@ function pomoScaleBounds() {
 }
 
 /* 滑杆的填充按 (值 - 最小值) / 区间 算：min 不是 0 时不能直接用百分比。 */
-function pomoScaleRatio(percent) {
+export function pomoScaleRatio(percent) {
   const bounds = pomoScaleBounds();
   const ratio = (Number(percent) - bounds.min) / (bounds.max - bounds.min);
   return Math.min(1, Math.max(0, ratio));
 }
 
-function pomoScaleFill(percent) {
+export function pomoScaleFill(percent) {
   return Math.round(pomoScaleRatio(percent) * 1000) / 10;
 }
 
-function pomoScaleRow() {
+export function pomoScaleRow() {
   const bounds = pomoScaleBounds();
   const scale = Number(pomodoroPreferences().hud_scale) || 1;
   const percent = Math.round(scale * 100);
@@ -224,7 +227,7 @@ function pomoScaleRow() {
   );
 }
 
-function pomodoroDetailMarkup(selected) {
+export function pomodoroDetailMarkup(selected) {
   const stats = selected.stats || {};
   return (
     '<div class="pomo-detail-wrap">' +
@@ -305,7 +308,7 @@ function pomodoroDetailMarkup(selected) {
   );
 }
 
-function renderPomodoroDetail() {
+export function renderPomodoroDetail() {
   const detail = qs("#pomodoro-detail");
   const body = qs("#now-body");
   const app = qs("#app");
@@ -337,7 +340,7 @@ function renderPomodoroDetail() {
   detail.innerHTML = pomodoroDetailMarkup(selected);
 }
 
-function pomoOverridesPayload() {
+export function pomoOverridesPayload() {
   const selected = pomodoroSelected();
   if (!selected) return {};
   return {
@@ -358,7 +361,7 @@ function pomoOverridesPayload() {
   };
 }
 
-function renderPomodoroView() {
+export function renderPomodoroView() {
   renderPomodoros();
   renderPomodoroDetail();
 }

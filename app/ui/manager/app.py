@@ -20,6 +20,7 @@ from app import bootstrap, i18n, logging_setup, paths
 from app.errors import ConfigError
 from app.system import theme as theme_tool
 from app.system.single_instance import SingleInstance, activate_window
+from app.system.ui_server import UiServer
 from app.ui.manager.api import ManagerApi
 
 logger = logging.getLogger(__name__)
@@ -159,11 +160,13 @@ def _run() -> ManagerApi | None:
     width, height, min_size = _window_box()
     resolved_theme = theme_tool.resolve(str(api.settings.get("common", "theme", default="light")))
 
+    # ES Module 需要 http 协议（file:// 下跨文件 import 会被 CORS 拦住）：
+    # 起一个只监听本机、以 app/ui 为根的小服务，页面与 ../shared.js 同源。
+    server = UiServer(paths.UI_DIR)
+    url = server.url("manager/index.html", f"theme={resolved_theme}")
     window = webview.create_window(
         i18n.t("manager.title"),
-        # 用 file:// 直接加载：pywebview 的本地 HTTP 服务以页面所在目录为根，
-        # 父目录的 ../shared.js 会被当成站点根路径下的文件而 404。
-        (paths.UI_MANAGER_DIR / "index.html").as_uri(),
+        url,
         js_api=api,
         width=width,
         height=height,
@@ -176,5 +179,8 @@ def _run() -> ManagerApi | None:
     _bind_drop_import(window)
 
     logger.info("窗口已创建：%s×%s", width, height)
-    webview.start()
+    try:
+        webview.start()
+    finally:
+        server.stop()
     return api

@@ -1,8 +1,8 @@
 """管理器的番茄钟接口。
 
-单独一个 mixin：``api.py`` 已经很长，番茄钟的 CRUD、导入任务与资源 URL 放在
-这里，``ManagerApi`` 继承它即可。所有方法都假定宿主已经准备好 ``pomodoro``、
-``playlists``、``_lock``、``_window``、``_tasks`` 与 ``_pomo_media``。
+番茄钟的 CRUD、导入任务与资源 URL 独立成服务对象，通过显式的
+``ManagerPomodoroHost`` 协议拿到共享状态（库、歌单、锁、任务表、对话框），
+不再依赖「宿主类上碰巧有哪些属性」。``ManagerApi`` 只保留一行转发。
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import webview
 
@@ -33,6 +33,9 @@ from app.core.pomodoro import (
 from app.core.pomodoro_sessions import SessionLog
 from app.errors import ActionError, DataError
 from app.ui.media import MediaHub
+
+if TYPE_CHECKING:  # pragma: no cover - 仅类型检查用
+    from app.core.playlists import PlaylistStore
 
 logger = logging.getLogger(__name__)
 
@@ -64,20 +67,62 @@ def _stats(stats) -> dict[str, int]:
     }
 
 
-class PomodoroApiMixin:
+class ManagerPomodoroHost(Protocol):
+    """番茄钟服务需要宿主提供的全部能力。"""
+
+    lock: threading.RLock
+    pomodoro: PomodoroStore
+    pomo_sessions: SessionLog
+    playlists: PlaylistStore
+    _pomo_media: MediaHub
+    section: str
+    selection: dict[str, str] | None
+
+    def snapshot(self) -> dict[str, Any]: ...
+
+    def fail_message(self, message: str) -> dict[str, Any]: ...
+
+    def playlist_title(self, uid: str) -> str: ...
+
+    def register_task(self, payload: dict[str, Any]) -> str: ...
+
+    def finish_task(
+        self,
+        task_id: str,
+        error: str = "",
+        result: dict[str, Any] | None = None,
+    ) -> None: ...
+
+    def dialog_paths(
+        self,
+        kind,
+        *,
+        directory: Path | str,
+        multiple: bool = False,
+        file_types: tuple[str, ...] | None = None,
+    ) -> list[str]: ...
+
+    def start_dir(self) -> str: ...
+
+
+class ManagerPomodoroApi:
+    def __init__(self, core: ManagerPomodoroHost) -> None:
+        self.core = core
+
     # ---------- 快照 ----------
 
-    def _pomodoro_payload(self) -> dict[str, Any]:
-        self.pomodoro.reload_if_changed()
-        self.pomo_sessions.reload_if_changed()
-        items = [self._pomodoro_item_payload(item) for item in self.pomodoro.item_list()]
-        modes = [self._pomodoro_mode_payload(mode) for mode in self.pomodoro.mode_list()]
+    def snapshot(self) -> dict[str, Any]:
+        core = self.core
+        core.pomodoro.reload_if_changed()
+        core.pomo_sessions.reload_if_changed()
+        items = [self._pomodoro_item_payload(item) for item in core.pomodoro.item_list()]
+        modes = [self._pomodoro_mode_payload(mode) for mode in core.pomodoro.mode_list()]
         backgrounds = [
-            self._pomodoro_background_payload(record) for record in self.pomodoro.background_list()
+            self._pomodoro_background_payload(record) for record in core.pomodoro.background_list()
         ]
-        rings = [self._pomodoro_audio_payload(record) for record in self.pomodoro.ring_list()]
+        rings = [self._pomodoro_audio_payload(record) for record in core.pomodoro.ring_list()]
         environments = [
-            self._pomodoro_audio_payload(record) for record in self.pomodoro.environment_list()
+            self._pomodoro_audio_payload(record) for record in core.pomodoro.environment_list()
         ]
         recent_used = sorted(
             items,
@@ -91,9 +136,9 @@ class PomodoroApiMixin:
             "backgrounds": backgrounds,
             "rings": rings,
             "environments": environments,
-            "sessions": [record.to_dict() for record in reversed(self.pomo_sessions.entries())],
+            "sessions": [record.to_dict() for record in reversed(core.pomo_sessions.entries())],
             "overview": {
-                "total": _stats(self.pomodoro.total),
+                "total": _stats(core.pomodoro.total),
                 "counts": {
                     "items": len(items),
                     "duration_modes": len(modes),
@@ -126,26 +171,26 @@ class PomodoroApiMixin:
                 "fonts": list(FONTS),
                 "orders": list(PLAY_ORDERS),
                 "playlists": [
-                    {"uid": playlist.uid, "title": self._playlist_title(playlist.uid)}
-                    for playlist in self.playlists.all()
+                    {"uid": playlist.uid, "title": core.playlist_title(playlist.uid)}
+                    for playlist in core.playlists.all()
                     if not playlist.hidden_in_player
                 ],
             },
             "preferences": {
-                "music_volume": self.pomodoro.music_volume,
-                "environment_volume": self.pomodoro.environment_volume,
-                "hud_scale": self.pomodoro.hud_scale,
+                "music_volume": core.pomodoro.music_volume,
+                "environment_volume": core.pomodoro.environment_volume,
+                "hud_scale": core.pomodoro.hud_scale,
                 "hud_scale_min": HUD_SCALE_MIN,
                 "hud_scale_max": HUD_SCALE_MAX,
-                "prep_seconds": self.pomodoro.prep_seconds,
+                "prep_seconds": core.pomodoro.prep_seconds,
                 "prep_seconds_max": PREP_MAX,
-                "duck_ms": self.pomodoro.duck_ms,
+                "duck_ms": core.pomodoro.duck_ms,
                 "duck_ms_max": DUCK_MS_MAX,
-                "duck_ratio": self.pomodoro.duck_ratio,
+                "duck_ratio": core.pomodoro.duck_ratio,
                 "duck_ratio_max": DUCK_RATIO_MAX,
-                "fade_in_ms": self.pomodoro.fade_in_ms,
+                "fade_in_ms": core.pomodoro.fade_in_ms,
                 "fade_in_ms_max": FADE_IN_MS_MAX,
-                "record_minutes": self.pomodoro.record_minutes,
+                "record_minutes": core.pomodoro.record_minutes,
                 "record_minutes_max": RECORD_MINUTES_MAX,
             },
         }
@@ -155,16 +200,17 @@ class PomodoroApiMixin:
 
         manager 与 player 改的是同一份值；player 只动音量与比例。
         """
-        with self._lock:
+        core = self.core
+        with core.lock:
             try:
-                self.pomodoro.set_preferences(patch if isinstance(patch, dict) else {})
+                core.pomodoro.set_preferences(patch if isinstance(patch, dict) else {})
             except Exception:
                 logger.exception("保存番茄钟偏好失败")
-                return self._fail_message(i18n.t("pomodoro.invalid"))
-            return self._snapshot()
+                return core.fail_message(i18n.t("pomodoro.invalid"))
+            return core.snapshot()
 
     def _pomodoro_item_payload(self, item) -> dict[str, Any]:
-        mode = self.pomodoro.find_mode(item.duration_mode)
+        mode = self.core.pomodoro.find_mode(item.duration_mode)
         return {
             "uid": item.uid,
             "name": item.name,
@@ -182,11 +228,13 @@ class PomodoroApiMixin:
             "font": item.font,
             "created_at": item.created_at,
             "updated_at": item.updated_at,
-            "stats": _stats(self.pomodoro.stats_for(item.uid)),
+            "stats": _stats(self.core.pomodoro.stats_for(item.uid)),
         }
 
     def _pomodoro_mode_payload(self, mode) -> dict[str, Any]:
-        count = sum(1 for item in self.pomodoro.items.values() if item.duration_mode == mode.uid)
+        count = sum(
+            1 for item in self.core.pomodoro.items.values() if item.duration_mode == mode.uid
+        )
         return {
             "uid": mode.uid,
             "name": mode.name,
@@ -217,7 +265,7 @@ class PomodoroApiMixin:
 
     def _pomodoro_asset_url(self, path: Path) -> str:
         try:
-            return self._pomo_media.url(path.parent, path.name)
+            return self.core._pomo_media.url(path.parent, path.name)
         except OSError:
             logger.exception("番茄钟媒体服务不可用：%s", path)
             return ""
@@ -225,94 +273,105 @@ class PomodoroApiMixin:
     # ---------- 选择 ----------
 
     def select_pomodoro_overview(self) -> dict[str, Any]:
-        with self._lock:
-            self.section = "pomodoro"
-            self.selection = {"kind": "pomodoro_overview", "uid": ""}
-            return self._snapshot()
+        core = self.core
+        with core.lock:
+            core.section = "pomodoro"
+            core.selection = {"kind": "pomodoro_overview", "uid": ""}
+            return core.snapshot()
 
     # ---------- 番茄钟 ----------
 
     def create_pomodoro(self, name: str) -> dict[str, Any]:
-        with self._lock:
+        core = self.core
+        with core.lock:
             try:
-                item = self.pomodoro.create_item(str(name or ""))
+                item = core.pomodoro.create_item(str(name or ""))
             except DataError as error:
-                return self._fail_message(str(error))
-            self.section = "pomodoro"
-            self.selection = {"kind": "pomodoro", "uid": item.uid}
-            return self._snapshot()
+                return core.fail_message(str(error))
+            core.section = "pomodoro"
+            core.selection = {"kind": "pomodoro", "uid": item.uid}
+            return core.snapshot()
 
     def update_pomodoro(self, uid: str, patch: dict[str, Any]) -> dict[str, Any]:
-        with self._lock:
+        core = self.core
+        with core.lock:
             try:
-                self.pomodoro.update_item(uid, patch if isinstance(patch, dict) else {})
+                core.pomodoro.update_item(uid, patch if isinstance(patch, dict) else {})
             except DataError as error:
-                return self._fail_message(str(error))
-            return self._snapshot()
+                return core.fail_message(str(error))
+            return core.snapshot()
 
     def rename_pomodoro(self, uid: str, name: str) -> dict[str, Any]:
-        with self._lock:
+        core = self.core
+        with core.lock:
             try:
-                self.pomodoro.update_item(uid, {"name": str(name or "")})
+                core.pomodoro.update_item(uid, {"name": str(name or "")})
             except DataError:
                 return {"ok": False}
             return {"ok": True}
 
     def delete_pomodoro(self, uid: str) -> dict[str, Any]:
-        with self._lock:
-            self.pomodoro.delete_item(uid)
-            if self.selection and self.selection.get("uid") == uid:
-                self.selection = {"kind": "pomodoro_overview", "uid": ""}
-            return self._snapshot()
+        core = self.core
+        with core.lock:
+            core.pomodoro.delete_item(uid)
+            if core.selection and core.selection.get("uid") == uid:
+                core.selection = {"kind": "pomodoro_overview", "uid": ""}
+            return core.snapshot()
 
     def reorder_pomodoros(self, order: list[str]) -> dict[str, Any]:
-        with self._lock:
-            self.pomodoro.reorder_items([str(uid) for uid in order or []])
-            return self._snapshot()
+        core = self.core
+        with core.lock:
+            core.pomodoro.reorder_items([str(uid) for uid in order or []])
+            return core.snapshot()
 
     # ---------- 时长模式 ----------
 
     def create_duration_mode(self, name: str, segments: list[int]) -> dict[str, Any]:
-        with self._lock:
+        core = self.core
+        with core.lock:
             try:
-                mode = self.pomodoro.create_mode(str(name or ""), list(segments or []))
+                mode = core.pomodoro.create_mode(str(name or ""), list(segments or []))
             except DataError as error:
-                return self._fail_message(str(error))
-            self.section = "pomodoro"
-            self.selection = {"kind": "duration_mode", "uid": mode.uid}
-            return self._snapshot()
+                return core.fail_message(str(error))
+            core.section = "pomodoro"
+            core.selection = {"kind": "duration_mode", "uid": mode.uid}
+            return core.snapshot()
 
     def update_duration_mode(self, uid: str, patch: dict[str, Any]) -> dict[str, Any]:
-        with self._lock:
+        core = self.core
+        with core.lock:
             try:
-                self.pomodoro.update_mode(uid, patch if isinstance(patch, dict) else {})
+                core.pomodoro.update_mode(uid, patch if isinstance(patch, dict) else {})
             except DataError as error:
-                return self._fail_message(str(error))
-            return self._snapshot()
+                return core.fail_message(str(error))
+            return core.snapshot()
 
     def rename_duration_mode(self, uid: str, name: str) -> dict[str, Any]:
-        with self._lock:
+        core = self.core
+        with core.lock:
             try:
-                self.pomodoro.update_mode(uid, {"name": str(name or "")})
+                core.pomodoro.update_mode(uid, {"name": str(name or "")})
             except DataError:
                 return {"ok": False}
             return {"ok": True}
 
     def delete_duration_mode(self, uid: str) -> dict[str, Any]:
-        with self._lock:
-            if not self.pomodoro.delete_mode(uid):
-                snapshot = self._snapshot()
+        core = self.core
+        with core.lock:
+            if not core.pomodoro.delete_mode(uid):
+                snapshot = core.snapshot()
                 snapshot["ok"] = False
                 snapshot["message"] = i18n.t("pomodoro.mode.last")
                 return snapshot
-            if self.selection and self.selection.get("uid") == uid:
-                self.selection = {"kind": "pomodoro_overview", "uid": ""}
-            return self._snapshot()
+            if core.selection and core.selection.get("uid") == uid:
+                core.selection = {"kind": "pomodoro_overview", "uid": ""}
+            return core.snapshot()
 
     def reorder_duration_modes(self, order: list[str]) -> dict[str, Any]:
-        with self._lock:
-            self.pomodoro.reorder_modes([str(uid) for uid in order or []])
-            return self._snapshot()
+        core = self.core
+        with core.lock:
+            core.pomodoro.reorder_modes([str(uid) for uid in order or []])
+            return core.snapshot()
 
     # ---------- 资源 ----------
 
@@ -320,14 +379,15 @@ class PomodoroApiMixin:
         """改资源的名称与描述。只返回 ``{"ok"}``：输入框逐字符触发，不重绘整页。"""
         if not isinstance(patch, dict):
             return {"ok": False}
-        with self._lock:
+        core = self.core
+        with core.lock:
             try:
                 if kind == "background":
-                    self.pomodoro.update_background(uid, patch)
+                    core.pomodoro.update_background(uid, patch)
                 elif kind == "ring":
-                    self.pomodoro.update_ring(uid, patch)
+                    core.pomodoro.update_ring(uid, patch)
                 elif kind == "environment":
-                    self.pomodoro.update_environment(uid, patch)
+                    core.pomodoro.update_environment(uid, patch)
                 else:
                     return {"ok": False}
             except DataError:
@@ -344,45 +404,50 @@ class PomodoroApiMixin:
         return self._delete_asset("environment", uid)
 
     def _delete_asset(self, kind: str, uid: str) -> dict[str, Any]:
-        with self._lock:
+        core = self.core
+        with core.lock:
             if kind == "background":
-                record = self.pomodoro.delete_background(uid)
+                record = core.pomodoro.delete_background(uid)
             elif kind == "ring":
-                record = self.pomodoro.delete_ring(uid)
+                record = core.pomodoro.delete_ring(uid)
             else:
-                record = self.pomodoro.delete_environment(uid)
+                record = core.pomodoro.delete_environment(uid)
             if record is not None:
                 try:
                     paths.data_path(record.file).unlink(missing_ok=True)
                 except OSError:
                     logger.exception("删除番茄钟资源文件失败：%s", record.file)
-            if self.selection and self.selection.get("uid") == uid:
-                self.selection = {"kind": "pomodoro_overview", "uid": ""}
-            return self._snapshot()
+            if core.selection and core.selection.get("uid") == uid:
+                core.selection = {"kind": "pomodoro_overview", "uid": ""}
+            return core.snapshot()
 
     def reorder_backgrounds(self, order: list[str]) -> dict[str, Any]:
-        with self._lock:
-            self.pomodoro.reorder_backgrounds([str(uid) for uid in order or []])
-            return self._snapshot()
+        core = self.core
+        with core.lock:
+            core.pomodoro.reorder_backgrounds([str(uid) for uid in order or []])
+            return core.snapshot()
 
     def reorder_rings(self, order: list[str]) -> dict[str, Any]:
-        with self._lock:
-            self.pomodoro.reorder_rings([str(uid) for uid in order or []])
-            return self._snapshot()
+        core = self.core
+        with core.lock:
+            core.pomodoro.reorder_rings([str(uid) for uid in order or []])
+            return core.snapshot()
 
     def reorder_environments(self, order: list[str]) -> dict[str, Any]:
-        with self._lock:
-            self.pomodoro.reorder_environments([str(uid) for uid in order or []])
-            return self._snapshot()
+        core = self.core
+        with core.lock:
+            core.pomodoro.reorder_environments([str(uid) for uid in order or []])
+            return core.snapshot()
 
     # ---------- 导入 ----------
 
     def browse_pomodoro_asset(self, kind: str) -> dict[str, Any]:
         if kind not in ASSET_FILTERS:
             return {"path": ""}
-        picked = self._dialog_paths(
+        core = self.core
+        picked = core.dialog_paths(
             webview.OPEN_DIALOG,
-            directory=self._start_dir(),
+            directory=core.start_dir(),
             file_types=ASSET_FILTERS[kind],
         )
         return {"path": picked[0] if picked else ""}
@@ -404,7 +469,8 @@ class PomodoroApiMixin:
         source = Path(str(path))
         if not source.is_file():
             return {"task_id": ""}
-        task_id = self._register_task(
+        core = self.core
+        task_id = core.register_task(
             {
                 "state": "running",
                 "kind": "pomodoro",
@@ -434,29 +500,30 @@ class PomodoroApiMixin:
         source: Path,
         options: dict[str, Any] | None,
     ) -> None:
+        core = self.core
         try:
             if kind == "background":
                 record = pomodoro_media.import_background(
-                    self.pomodoro,
+                    core.pomodoro,
                     source,
                     pomodoro_media.SegmentOptions.from_dict(options),
                 )
             elif kind == "ring":
-                record = pomodoro_media.import_ring(self.pomodoro, source)
+                record = pomodoro_media.import_ring(core.pomodoro, source)
             else:
                 record = pomodoro_media.import_environment(
-                    self.pomodoro,
+                    core.pomodoro,
                     source,
                     pomodoro_media.SegmentOptions.from_dict(options),
                 )
         except Exception as error:  # 单个资源失败要让进度框能退出
             logger.warning("番茄钟资源导入失败：%s（%s）", source, error)
-            self._finish_task(task_id, error=f"{source.name}：{error}")
+            core.finish_task(task_id, error=f"{source.name}：{error}")
             return
-        with self._lock:
-            self.section = "pomodoro"
-            self.selection = {"kind": kind, "uid": record.uid}
-            self._finish_task(
+        with core.lock:
+            core.section = "pomodoro"
+            core.selection = {"kind": kind, "uid": record.uid}
+            core.finish_task(
                 task_id,
                 result={"uid": record.uid, "kind": kind, "name": record.name},
             )

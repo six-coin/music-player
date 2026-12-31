@@ -1,17 +1,25 @@
+import { T, call, esc, filterPickRows, qs, qsa, state, toast } from "../../shared.js";
+import { pomodoroDeps, pomodoroReferrers } from "./actions-pomodoro.js";
+import { tagMap } from "./core.js";
+import { selectAuthor } from "./navigation.js";
+import { apply } from "./render-overview.js";
+import { playlistByUid } from "./render-playlists.js";
+import { closeModal, openModal } from "./ui-widgets.js";
+
 /* 歌单、标签、作者的编辑动作：新建、删除、条件取值、拖拽排序。 */
 /* ---------- 删除前的从属关系 ---------- */
 
-function allMusics() {
+export function allMusics() {
   return (state.data && state.data.library.musics) || [];
 }
 
-function songsUsingTag(tagUid) {
+export function songsUsingTag(tagUid) {
   return allMusics().filter(function (music) {
     return (music.tags || []).indexOf(tagUid) !== -1;
   });
 }
 
-function songsUsingTagGroup(group) {
+export function songsUsingTagGroup(group) {
   const uids = new Set(
     (group.tags || []).map(function (tag) {
       return tag.uid;
@@ -24,13 +32,13 @@ function songsUsingTagGroup(group) {
   });
 }
 
-function songsByAuthor(uid) {
+export function songsByAuthor(uid) {
   return allMusics().filter(function (music) {
     return (music.authors || []).indexOf(uid) !== -1;
   });
 }
 
-function playlistsWithSong(md5) {
+export function playlistsWithSong(md5) {
   return ((state.data && state.data.playlists) || []).filter(function (playlist) {
     if (playlist.kind === "manual") {
       return (playlist.entries || []).indexOf(md5) !== -1;
@@ -41,7 +49,7 @@ function playlistsWithSong(md5) {
   });
 }
 
-function playlistReferrers(uid) {
+export function playlistReferrers(uid) {
   return ((state.data && state.data.playlists) || []).filter(function (playlist) {
     if (playlist.uid === uid) return false;
     if (playlist.builtin && playlist.source_uid === uid) return true;
@@ -51,7 +59,7 @@ function playlistReferrers(uid) {
   });
 }
 
-function dependencyMarkup(items) {
+export function dependencyMarkup(items) {
   if (!items || !items.length) return "";
   // 全部列出来：清单框有固定高度，装不下就在框里滚动，不再只报「另有 N 项」。
   const rows = items
@@ -68,13 +76,13 @@ function dependencyMarkup(items) {
   );
 }
 
-function songDeps(musics) {
+export function songDeps(musics) {
   return musics.map(function (music) {
     return { kind: T("delete.kind_song"), name: music.title };
   });
 }
 
-function playlistDeps(playlists) {
+export function playlistDeps(playlists) {
   return playlists.map(function (playlist) {
     return { kind: T("delete.kind_playlist"), name: playlist.title };
   });
@@ -82,7 +90,7 @@ function playlistDeps(playlists) {
 
 /* ---------- 歌单交互 ---------- */
 
-function openCreatePlaylist() {
+export function openCreatePlaylist() {
   let kind = "manual";
   openModal({
     title: T("playlist.create_title"),
@@ -134,7 +142,7 @@ function openCreatePlaylist() {
   });
 }
 
-function confirmDeletePlaylist(playlist) {
+export function confirmDeletePlaylist(playlist) {
   const referrers = playlistReferrers(playlist.uid);
   const pomodoros = pomodoroReferrers("playlist", playlist.uid);
   openModal({
@@ -159,7 +167,7 @@ function confirmDeletePlaylist(playlist) {
   });
 }
 
-function openSongPicker(playlist) {
+export function openSongPicker(playlist) {
   const existing = new Set(playlist.entries || []);
   const chosen = new Set();
   const items = (state.data.library.musics || []).filter(function (music) {
@@ -225,7 +233,7 @@ function openSongPicker(playlist) {
   });
 }
 
-function valueOptions(target, excludeUid) {
+export function valueOptions(target, excludeUid) {
   if (target === "music") {
     return (state.data.library.musics || []).map(function (music) {
       return { uid: music.md5, label: music.title, sub: music.authors_text || "" };
@@ -254,7 +262,7 @@ function valueOptions(target, excludeUid) {
   return [];
 }
 
-function openValuePicker(playlist, index, condition) {
+export function openValuePicker(playlist, index, condition) {
   const options = valueOptions(condition.target, playlist.uid);
   const chosen = new Set(condition.values || []);
 
@@ -316,7 +324,7 @@ function openValuePicker(playlist, index, condition) {
   });
 }
 
-async function openPlaylistPreview(playlist) {
+export async function openPlaylistPreview(playlist) {
   const result = await call("get_playlist_songs", playlist.uid);
   if (!result) return;
 
@@ -352,7 +360,7 @@ async function openPlaylistPreview(playlist) {
   });
 }
 
-function schedulePlaylistNameSave(input) {
+export function schedulePlaylistNameSave(input) {
   if (!state.active) return;
   input.classList.remove("invalid");
   window.clearTimeout(state.playlistNameTimer);
@@ -363,7 +371,7 @@ function schedulePlaylistNameSave(input) {
   }, 420);
 }
 
-async function savePlaylistName(uid, value) {
+export async function savePlaylistName(uid, value) {
   const result = await call("update_playlist_name", uid, value);
   const input = qs("#playlist-name");
   if (!result || !result.ok) {
@@ -378,7 +386,7 @@ async function savePlaylistName(uid, value) {
   if (heading) heading.textContent = value.trim();
 }
 
-async function flushPlaylistName() {
+export async function flushPlaylistName() {
   if (!state.playlistNameTimer) return;
   window.clearTimeout(state.playlistNameTimer);
   state.playlistNameTimer = null;
@@ -387,7 +395,7 @@ async function flushPlaylistName() {
 }
 /* ---------- 标签与作者交互 ---------- */
 
-function openCreateTagGroup() {
+export function openCreateTagGroup() {
   const flags = { compulsory: false, unique: false };
   openModal({
     title: T("tag.create_title"),
@@ -441,7 +449,7 @@ function openCreateTagGroup() {
 }
 
 /* 删除时如果被引用：先提示影响范围，后端拒绝后再弹「强制删除」确认框。 */
-function confirmWithForce(options) {
+export function confirmWithForce(options) {
   const body = function (message) {
     return '<p class="modal-note">' + esc(message) + "</p>" + dependencyMarkup(options.deps);
   };
@@ -485,7 +493,7 @@ function confirmWithForce(options) {
   });
 }
 
-function confirmDeleteTagGroup(group) {
+export function confirmDeleteTagGroup(group) {
   const songs = songsUsingTagGroup(group);
   confirmWithForce({
     title: T("tag.delete_group"),
@@ -498,7 +506,7 @@ function confirmDeleteTagGroup(group) {
   });
 }
 
-function confirmDeleteTag(group, tag) {
+export function confirmDeleteTag(group, tag) {
   const songs = songsUsingTag(tag.uid);
   openModal({
     title: T("tag.delete_tag"),
@@ -522,7 +530,7 @@ function confirmDeleteTag(group, tag) {
   });
 }
 
-function openCreateAuthor() {
+export function openCreateAuthor() {
   openModal({
     title: T("author.create_title"),
     body:
@@ -567,7 +575,7 @@ function openCreateAuthor() {
   });
 }
 
-function confirmCleanAuthors(count) {
+export function confirmCleanAuthors(count) {
   openModal({
     title: T("author.clean"),
     body: '<p class="modal-note">' + esc(T("author.clean_confirm", { count: count })) + "</p>",
@@ -587,7 +595,7 @@ function confirmCleanAuthors(count) {
   });
 }
 
-function cleanAuthors() {
+export function cleanAuthors() {
   const all = (state.data && state.data.library.authors) || [];
   const count = all.filter(function (author) {
     return !author.count;
@@ -599,13 +607,13 @@ function cleanAuthors() {
   confirmCleanAuthors(count);
 }
 
-async function launchProgram(method) {
+export async function launchProgram(method) {
   const result = await call(method);
   if (!result) return;
   if (result.message) toast(result.message, result.ok === true);
 }
 
-function confirmDeleteAuthor(author) {
+export function confirmDeleteAuthor(author) {
   const songs = songsByAuthor(author.uid);
   confirmWithForce({
     title: T("author.delete"),

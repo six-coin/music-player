@@ -401,6 +401,27 @@ def _fix_stats(library: Library, playlists: PlaylistStore | None, stats: StatsSt
     return fixed
 
 
+def fix_targets(
+    library: Library,
+    playlists: PlaylistStore | None,
+    stats: StatsStore | None,
+    kind: str = "",
+) -> tuple[dict[str, int], list]:
+    """在内存/数据文件里修掉可自动处理的问题，返回计数与待回收的孤儿文件。
+
+    回收站操作可能很慢，由调用方决定在锁内还是锁外执行。
+    """
+    counts: dict[str, int] = {}
+    pending: list = []
+    if kind in ("", "orphan_file"):
+        pending = orphan_paths(library)
+    if kind in ("", "broken_reference"):
+        counts["broken_reference"] = _fix_references(library, playlists)
+    if kind in ("", "stats_residue"):
+        counts["stats_residue"] = _fix_stats(library, playlists, stats)
+    return counts, pending
+
+
 def fix(
     library: Library,
     playlists: PlaylistStore | None,
@@ -408,13 +429,7 @@ def fix(
     kind: str = "",
 ) -> dict[str, int]:
     """修复可自动处理的问题；``kind`` 为空表示全部。"""
-    counts: dict[str, int] = {}
+    counts, pending = fix_targets(library, playlists, stats, kind)
     if kind in ("", "orphan_file"):
-        files = orphan_paths(library)
-        removed = sum(1 for file in files if recycle.recycle(file))
-        counts["orphan_file"] = removed
-    if kind in ("", "broken_reference"):
-        counts["broken_reference"] = _fix_references(library, playlists)
-    if kind in ("", "stats_residue"):
-        counts["stats_residue"] = _fix_stats(library, playlists, stats)
+        counts["orphan_file"] = sum(1 for file in pending if recycle.recycle(file))
     return counts

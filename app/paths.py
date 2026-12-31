@@ -355,8 +355,9 @@ STATS_DIR = DATA_DIR / "stats"
 TOTALS_PATH = DATA_DIR / "totals.json"
 
 LOCALES_DIR = PACKAGE_DIR / "locales"
-UI_MANAGER_DIR = PACKAGE_DIR / "ui" / "manager"
-UI_PLAYER_DIR = PACKAGE_DIR / "ui" / "player"
+UI_DIR = PACKAGE_DIR / "ui"
+UI_MANAGER_DIR = UI_DIR / "manager"
+UI_PLAYER_DIR = UI_DIR / "player"
 
 ENTRIES_DIR = PACKAGE_DIR / "entries"
 

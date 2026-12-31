@@ -1,6 +1,8 @@
+import { T, call, onCallError, pad, qs, qsa, state, toast } from "../../shared.js";
+
 /* 管理器专属基础设施：全局状态、数据索引、视图保持、管理器快捷键与快照边界。
    通用工具（选择器、桥接、文案、Toast、键位写法等）在 ../shared.js。 */
-const state = {
+Object.assign(state, {
   data: null,
   strings: {},
   tab: "imported",
@@ -28,37 +30,39 @@ const state = {
   pomoNameTimer: null,
   //: 正在录制快捷键的那一行；非空时全局按键只服务录制。
   recording: null,
-};
+});
 
 /* 桥接异常：管理器把失败弹成 Toast（异常路径不走语言包，保留 Python 原始原因）。 */
-function handleCallError(method, error) {
+export function handleCallError(method, error) {
   toast("操作失败：" + String(error), false);
 }
 
+onCallError(handleCallError);
+
 /* ---------- 数值边界与默认值（来自后端快照，不在前端另抄一份） ---------- */
 
-function snapshotLimits() {
+export function snapshotLimits() {
   return (state.data && state.data.limits) || {};
 }
 
-function snapshotDefaults() {
+export function snapshotDefaults() {
   return snapshotLimits().defaults || {};
 }
 
-function adaptationRange(key) {
+export function adaptationRange(key) {
   const table = snapshotLimits().adaptation || {};
   const pair = table[key] || [0, 0];
   return { min: pair[0], max: pair[1] };
 }
 
-function pomodoroLimit(key, fallback) {
+export function pomodoroLimit(key, fallback) {
   const table = snapshotLimits().pomodoro || {};
   return table[key] || fallback;
 }
 
 /* ---------- 格式化 ---------- */
 
-function formatSize(bytes) {
+export function formatSize(bytes) {
   const value = Math.max(0, bytes || 0);
   if (value < 1024) return value + " B";
   const units = ["KB", "MB", "GB", "TB"];
@@ -72,20 +76,20 @@ function formatSize(bytes) {
   return size.toFixed(digits) + " " + units[index];
 }
 
-function formatDate(seconds) {
+export function formatDate(seconds) {
   if (!seconds) return "";
   const date = new Date(seconds * 1000);
   return date.getFullYear() + "/" + pad(date.getMonth() + 1) + "/" + pad(date.getDate());
 }
 
 /* 播放记录要看到几点几分：只给日期分不清上午与下午的两轮。 */
-function formatDateTime(seconds) {
+export function formatDateTime(seconds) {
   if (!seconds) return "";
   const date = new Date(seconds * 1000);
   return formatDate(seconds) + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
 }
 
-function formatTime(at, now) {
+export function formatTime(at, now) {
   if (!at) return "";
   const diff = Math.max(0, (now || Math.floor(Date.now() / 1000)) - at);
   if (diff < 60) return T("time.just_now");
@@ -97,14 +101,14 @@ function formatTime(at, now) {
 
 /* ---------- 数据索引 ---------- */
 
-function musicByMd5(md5) {
+export function musicByMd5(md5) {
   if (!state.data) return null;
   return state.data.library.musics.find(function (item) {
     return item.md5 === md5;
   }) || null;
 }
 
-function authorMap() {
+export function authorMap() {
   const map = {};
   ((state.data && state.data.library.authors) || []).forEach(function (author) {
     map[author.uid] = author;
@@ -114,13 +118,13 @@ function authorMap() {
 
 /* 作者不提供手动排序，展示时一律按名称。后端已经按名称排过一遍，这里再用
    界面语言的规则排一次：中文按拼音走，与歌曲列表用的是同一条规则。 */
-function sortedAuthors() {
+export function sortedAuthors() {
   return ((state.data && state.data.library.authors) || []).slice().sort(function (a, b) {
     return a.name.localeCompare(b.name, "zh-CN");
   });
 }
 
-function tagMap() {
+export function tagMap() {
   const map = {};
   ((state.data && state.data.library.tag_groups) || []).forEach(function (group) {
     group.tags.forEach(function (tag) {
@@ -134,7 +138,7 @@ function tagMap() {
 
 /* 详情区整块重绘会顺手丢掉滚动位置和焦点：调一下设置页就跳回顶部、
    输入框失焦，看起来像整页蹦了一下。重绘前后把这些状态接回去。 */
-function setPaneHTML(pane, html) {
+export function setPaneHTML(pane, html) {
   if (!pane) return;
   if (pane.__html === html) return; // 快照变了但这一屏没变：连重绘都省了
   pane.__html = html;
@@ -143,7 +147,7 @@ function setPaneHTML(pane, html) {
   if (scroll && pane.scrollTop !== scroll) pane.scrollTop = scroll;
 }
 
-function focusSelector(node) {
+export function focusSelector(node) {
   if (!node || node === document.body || !node.getAttribute) return null;
   if (node.id) return "#" + node.id;
   const attrs = Array.prototype.slice.call(node.attributes || []);
@@ -162,7 +166,7 @@ function focusSelector(node) {
   return null;
 }
 
-function captureView() {
+export function captureView() {
   const active = document.activeElement;
   const focus =
     active && active !== document.body
@@ -180,7 +184,7 @@ function captureView() {
   return { focus: focus, scrolls: scrolls };
 }
 
-function restoreView(snapshot, keepFocus) {
+export function restoreView(snapshot, keepFocus) {
   if (!snapshot) return;
   snapshot.scrolls.forEach(function (entry) {
     if (entry[0].isConnected && entry[0].scrollTop !== entry[1]) entry[0].scrollTop = entry[1];
@@ -200,7 +204,7 @@ function restoreView(snapshot, keepFocus) {
 }
 
 /* 管理器自己的按键：跟着设置走，缺了就不响应。 */
-function managerKeys() {
+export function managerKeys() {
   const section = (state.data && state.data.settings && state.data.settings.manager) || {};
   return section.keys || {};
 }

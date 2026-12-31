@@ -1,7 +1,12 @@
+import { T, esc, formatDuration, qs, state } from "../../shared.js";
+import { authorMap, formatDate, formatSize, musicByMd5, tagMap } from "./core.js";
+import { emptyList } from "./render-overview.js";
+import { loadMusicStats } from "./stats.js";
+
 /* 歌曲分区：列表、多选条、详情卡片。 */
 /* ---------- 歌曲列表 ---------- */
 
-function visibleMusics() {
+export function visibleMusics() {
   const musics = (state.data && state.data.library.musics) || [];
   const query = state.query.trim().toLowerCase();
   let result = musics;
@@ -24,7 +29,7 @@ function visibleMusics() {
   return sortMusics(result);
 }
 
-function sortMusics(musics) {
+export function sortMusics(musics) {
   const list = musics.slice();
   if (state.sort === "attention") {
     // 缺文件最严重（放不了），其次是标签不合规；同类里再按名称。
@@ -55,7 +60,7 @@ function sortMusics(musics) {
   return list;
 }
 
-function renderSongList() {
+export function renderSongList() {
   const list = qs("#song-list");
   const scroll = list.scrollTop;
   const musics = visibleMusics();
@@ -113,14 +118,14 @@ function renderSongList() {
   all.indeterminate = selectedVisible > 0 && selectedVisible < musics.length;
 }
 
-function renderSelectionBar() {
+export function renderSelectionBar() {
   const bar = qs("#selection-bar");
   const count = state.selection.size;
   bar.classList.toggle("is-hidden", count === 0);
   if (count) qs("#selection-count").textContent = T("songs.selected", { count: count });
 }
 
-function syncTagGroup(box) {
+export function syncTagGroup(box) {
   if (!box) return;
   const selected = box.querySelectorAll(".chip-toggle.is-on").length;
   const missing = box.dataset.compulsory === "1" && selected === 0;
@@ -134,7 +139,7 @@ function syncTagGroup(box) {
   }
 }
 
-function syncSongTagFlags() {
+export function syncSongTagFlags() {
   const meta = qs("#song-detail .detail-meta");
   if (!meta) return;
   const flag = meta.querySelector("[data-tag-issue-flag]");
@@ -150,7 +155,7 @@ function syncSongTagFlags() {
   }
 }
 
-function renderDetail() {
+export function renderDetail() {
   const pane = qs("#song-detail");
   const music = state.activeKind === "music" && state.active ? musicByMd5(state.active) : null;
 
@@ -272,10 +277,14 @@ function renderDetail() {
     esc(T("song.alias_count", { count: aliasCount })) + "</p>";
 }
 
-function renderSongs() {
+export function renderSongs() {
   renderSongList();
   renderSelectionBar();
   renderDetail();
+}
+
+/* 歌曲详情里的自适应卡片是异步拉的：渲染完再发请求，不把副作用混进拼 HTML 的函数。 */
+export function loadActiveMusicStats() {
   const music = state.activeKind === "music" && state.active ? musicByMd5(state.active) : null;
   if (music) loadMusicStats(music.md5);
 }

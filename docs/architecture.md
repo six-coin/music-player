@@ -62,9 +62,10 @@ Music Player/
 │  │  ├─ theme.py                           系统主题读取
 │  │  ├─ launcher.py                        用正确的解释器拉起另一个入口
 │  │  ├─ media_server.py                    带 Range 的本地媒体服务
+│  │  ├─ ui_server.py                       界面静态服务（ES Module 同源加载）
 │  │  └─ vlc.py                             simple 的播放器适配器
 │  ├─ cli/                                  simple 的界面：console 输入、render 绘制、simple 编排
-│  ├─ ui/manager/                           api.py + pomodoro_api.py（JS 桥）+ app.py + index.html + styles.css + js/
+│  ├─ ui/manager/                           api.py（薄门面）+ core.py + snapshot.py + services/ + pomodoro_api.py + app.py + index.html + styles.css + js/
 │  ├─ ui/player/                            同上，多一个 player.json 的读写
 │  ├─ ui/media.py                           按目录复用本地媒体服务（番茄钟资源走这里）
 │  └─ locales/                              zh-CN.json / en-US.json
@@ -73,20 +74,22 @@ Music Player/
 
 运行期文件不在仓库里：数据目录、本地目录、临时目录都由 `paths.py` 指向系统位置，见 2.5。
 
-界面没有构建步骤。两个页面各拆成多个普通 `<script>`，共享全局作用域，加载顺序写在 `index.html` 里：
+界面没有构建步骤，但脚本是原生 **ES Module**：每个文件用 `import`/`export` 显式声明依赖，`index.html` 只加载一个入口 `js/main.js`。浏览器不允许从 `file://` 跨文件 import（CORS），所以两个窗口都由 `system/ui_server.py` 提供的本机静态服务加载（只监听 127.0.0.1、路径带一次性令牌、以 `app/ui` 为根），页面与 `shared.js` 同源。
 
-| 目录            | 文件                                                                            | 职责                                                   |
-|-----------------|---------------------------------------------------------------------------------|--------------------------------------------------------|
-| `ui/manager/js` | `core.js`                                                                       | 全局状态、DOM 选择器、JS 桥、文案、格式化、主题、Toast |
-|                 | `navigation.js`                                                                 | 分区跳转与「当前选中项」                               |
-|                 | `ui-widgets.js`                                                                 | 自绘下拉框、拖拽排序、右键菜单、弹窗                   |
-|                 | `render-*.js`                                                                   | 六个分区与设置页的渲染，`apply()` 是总入口             |
-|                 | `render/actions/events-pomodoro.js`                                             | 番茄分区的列表、详情、导入、内嵌试听                   |
-|                 | `stats.js` / `integrity.js` / `import.js`                                       | 统计抽屉、完整性报告、导入与批量向导                   |
-|                 | `actions-*.js`                                                                  | 用户动作：编辑、删除、换源、批量、试听                 |
-|                 | `events-*.js`                                                                   | 四组事件绑定，`main.js` 里的 `bindEvents()` 汇总       |
-| `ui/player/js`  | `core.js` / `render.js` / `playback.js` / `picker.js` / `events.js` / `main.js` | 基础设施、渲染、播放执行、选歌弹窗、事件、启动         |
-|                 | `pomodoro.js` / `pomodoro-render.js`                                            | 计时层（预备、时段推进、音频）与番茄详情渲染           |
+| 目录            | 文件                                                                                        | 职责                                                             |
+|-----------------|---------------------------------------------------------------------------------------------|------------------------------------------------------------------|
+| `ui/shared.js`  | `shared.js`                                                                                 | 两页共用：选择器、JS 桥、文案、格式化、主题、Toast、键位、下拉框、拖拽排序、任务轮询 |
+| `ui/manager/js` | `core.js`                                                                                   | 页面状态字段、快照边界、视图保持、管理器快捷键                   |
+|                 | `navigation.js`                                                                             | 分区跳转与「当前选中项」                                         |
+|                 | `ui-widgets.js`                                                                             | 自绘下拉框、拖拽排序、右键菜单、弹窗                             |
+|                 | `render-*.js`                                                                               | 六个分区与设置页的渲染，`apply()` 是总入口；设置页拆为骨架 / 分页 / 关于，番茄分区拆为入口 / 总览 / 详情 / 资源 |
+|                 | `stats.js` / `integrity.js` / `import.js`                                                   | 统计抽屉、完整性报告、导入与批量向导                             |
+|                 | `actions-*.js`                                                                              | 用户动作：编辑、删除、换源、批量、试听                           |
+|                 | `events-*.js`                                                                               | 四组事件绑定，`main.js` 里的 `bindEvents()` 汇总                 |
+| `ui/player/js`  | `core.js` / `render.js` / `playback.js` / `picker.js` / `events.js` / `main.js`             | 页面状态、渲染、播放执行、选歌弹窗、事件、启动                   |
+|                 | `pomodoro-state.js` / `pomodoro-audio.js` / `pomodoro.js` / `pomodoro-render.js`            | 计时状态机、音频（环境音 / 提示音 / 淡化）、舞台与退出流程、番茄详情渲染 |
+
+渲染函数只负责把快照拼成 DOM/HTML；停掉过期内嵌试听、给新滑杆绑滚轮、拉取歌曲统计这类副作用放在调用层（`renderPomodoros` / `apply` 之后的 `loadActiveMusicStats`），不在拼 HTML 的代码里顺手改全局状态。
 
 ## 2.5 路径、版本与首次运行
 
@@ -194,9 +197,13 @@ manager.pyw   player.pyw   simple.py          （app/entries/ 下的入口）
 | `pomodoro`          | 番茄钟配置与统计的锁内读改写、资源引用与排序              | 不转码、不碰界面             |
 | `pomodoro_sessions` | 播放记录的追加与读取，一份文件、一把锁                    | 不判断该不该记、不解析名称   |
 | `pomodoro_media`    | 背景 / 提示音 / 环境音的转码、取段、交叉淡化              | 不登记、不写 JSON            |
-| `ui/*/api.py`       | 快照组装、调用翻译、写盘                                  | 不实现队列规则、不做业务校验 |
+| `ui/manager/api.py` | 网页入口薄门面：一行转发到领域服务，导出等窗口相关动作    | 不直接操作存储、不写业务规则 |
+| `ui/manager/core.py` | 管理器共享状态、生命周期、任务表、对话框与快照入口        | 不实现具体领域动作           |
+| `ui/manager/snapshot.py` | 快照组装与磁盘扫描缓存（库/歌单修订号 + 目录签名）     | 不修改库、不执行业务动作     |
+| `ui/manager/services/` | 按领域拆开的服务：歌曲与自适应、标签作者、歌单、任务、系统 | 通过 `ManagerCore` 拿共享状态 |
+| `ui/manager/pomodoro_api.py` / `ui/player/pomodoro_api.py` | 番茄钟组合服务（显式 Host Protocol） | 不继承宿主类、不猜 `self` 属性 |
 | `ui/*/app.py`       | 建窗口、算尺寸、主题落地、关闭保存                        | 不碰业务                     |
-| `js/render-*`       | 把快照画成 DOM                                            | 不决定播哪首、不改业务数据   |
+| `js/render-*`       | 把快照画成 DOM（纯渲染）                                  | 不决定播哪首、不改业务数据、不做异步副作用 |
 | `js/playback`       | 执行 `command`、统计真实播放秒数                          | 不决定播哪首                 |
 
 ## 6. 关键流程

@@ -24,6 +24,9 @@ class Library:
         self.tag_groups: dict[str, TagGroup] = {}
         self.musics: dict[str, Music] = {}
         self.warnings: list[str] = []
+        #: 每次内存内容变化（增删改、载入、保存、回滚）都自增。
+        #: 快照缓存据此判断「库变了没有」，不必每次重扫磁盘。
+        self.revision = 0
 
     # ---------- 读写 ----------
 
@@ -32,6 +35,7 @@ class Library:
         self.tag_groups.clear()
         self.musics.clear()
         self.warnings = []
+        self.revision += 1
 
         if not self.path.exists():
             self.save()
@@ -77,6 +81,7 @@ class Library:
 
     def save(self) -> None:
         atomic.write_json(self.path, self.to_payload())
+        self.revision += 1
 
     def to_payload(self) -> dict[str, Any]:
         """导出成可以直接写盘的结构；换源失败回滚时也用它。"""
@@ -94,6 +99,7 @@ class Library:
             item["uid"]: TagGroup.from_dict(item) for item in payload.get("tag_groups", [])
         }
         self.musics = {item["md5"]: Music.from_dict(item) for item in payload.get("musics", [])}
+        self.revision += 1
 
     def clone(self) -> Library:
         """复制一份独立的内存库，用于「读一遍很慢、期间可能有人在写」的场景。
@@ -143,17 +149,25 @@ class Library:
         music.normalize()
         music.validate()
         self.musics[music.md5] = music
+        self.revision += 1
 
     def remove_music(self, md5: str) -> Music | None:
-        return self.musics.pop(md5, None)
+        removed = self.musics.pop(md5, None)
+        if removed is not None:
+            self.revision += 1
+        return removed
 
     def upsert_author(self, author: Author) -> None:
         author.normalize()
         author.validate()
         self.authors[author.uid] = author
+        self.revision += 1
 
     def remove_author(self, uid: str) -> Author | None:
-        return self.authors.pop(uid, None)
+        removed = self.authors.pop(uid, None)
+        if removed is not None:
+            self.revision += 1
+        return removed
 
     def reorder_tag_groups(self, order: list[str]) -> None:
         """按给定顺序重排标签组；没出现在列表里的追加在末尾。
@@ -169,6 +183,7 @@ class Library:
             if uid not in result:
                 result[uid] = group
         self.tag_groups = result
+        self.revision += 1
 
     # ---------- 引用 ----------
 
@@ -194,9 +209,13 @@ class Library:
         group.normalize()
         group.validate()
         self.tag_groups[group.uid] = group
+        self.revision += 1
 
     def remove_tag_group(self, uid: str) -> TagGroup | None:
-        return self.tag_groups.pop(uid, None)
+        removed = self.tag_groups.pop(uid, None)
+        if removed is not None:
+            self.revision += 1
+        return removed
 
     # ---------- 体检 ----------
 

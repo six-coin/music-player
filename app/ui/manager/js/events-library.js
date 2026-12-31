@@ -1,5 +1,12 @@
+import { T, bindDragSort, call, delay, qs, state } from "../../shared.js";
+import { confirmDeleteAuthor, confirmDeleteTag, confirmDeleteTagGroup, openCreateAuthor, openCreateTagGroup } from "./actions-library.js";
+import { selectAuthor, selectMusic, selectTagGroup } from "./navigation.js";
+import { authorByUid, renderAuthorList, renderTagList, tagGroupByUid } from "./render-library.js";
+import { apply } from "./render-overview.js";
+import { openMenu, openSongPopover } from "./ui-widgets.js";
+
 /* 标签与作者分区的事件绑定。 */
-function bindLibraryEvents() {
+export function bindLibraryEvents() {
   /* ---------- 标签页 ---------- */
 
   qs("#btn-new-tag-group").addEventListener("click", openCreateTagGroup);

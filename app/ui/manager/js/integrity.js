@@ -1,7 +1,13 @@
+import { T, call, esc, qs, qsa, state, toast } from "../../shared.js";
+import { formatSize } from "./core.js";
+import { apply } from "./render-overview.js";
+import { percent } from "./stats.js";
+import { closeModal, modalState, openModal } from "./ui-widgets.js";
+
 /* 完整性检查：报告渲染、深检进度、按类别修复。 */
 /* ---------- 完整性检查 ---------- */
 
-function integrityBody(report) {
+export function integrityBody(report) {
   if (report.ok) {
     return (
       '<div class="empty" style="min-height:200px"><h2>' + esc(T("integrity.ok")) + "</h2></div>"
@@ -32,7 +38,7 @@ function integrityBody(report) {
   );
 }
 
-async function runDeepCheck() {
+export async function runDeepCheck() {
   const started = await call("start_integrity", true);
   if (!started || !started.task_id) return null;
   const taskId = started.task_id;
@@ -57,7 +63,7 @@ async function runDeepCheck() {
     async function poll() {
       const task = await call("poll_task", taskId);
       if (!task) {
-        modalDismissible = true;
+        modalState.dismissible = true;
         resolve(null);
         return;
       }
@@ -75,7 +81,7 @@ async function runDeepCheck() {
         window.setTimeout(poll, 250);
         return;
       }
-      modalDismissible = true;
+      modalState.dismissible = true;
       if (task.state === "cancelled") {
         resolve(null);
         return;
@@ -87,7 +93,7 @@ async function runDeepCheck() {
   });
 }
 
-async function openIntegrity(options) {
+export async function openIntegrity(options) {
   const settings = options || {};
   let report = settings.report || null;
   if (!report) {
@@ -135,7 +141,7 @@ async function openIntegrity(options) {
   });
 }
 
-async function fixIssues(kind) {
+export async function fixIssues(kind) {
   const data = await call("fix_issues", kind);
   if (!data) return;
   apply(data);

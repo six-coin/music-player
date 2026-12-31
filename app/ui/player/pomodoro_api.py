@@ -4,15 +4,16 @@
 不受影响，退出番茄钟后原来的界面还在原处。计时器在网页里跑，Python 只接收
 「已经流逝、且没有暂停」的时长并累加——网页是计时与音频状态的唯一真相。
 
-与 manager 的接口分开成 mixin，``api.py`` 不会因为番茄钟再长一截。
+这是独立组合对象，通过 ``PlayerPomodoroHost`` 协议拿播放器的库、歌单、锁与
+记录能力；``PlayerApi`` 只保留一行转发，不再用 mixin 隐式依赖 ``self``。
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 import time
-from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from app import paths
 from app.core import adaptation
@@ -84,18 +85,50 @@ def _merge_phase(
     return {"playlist": current["playlist"], "order": current["order"]}
 
 
-class PomodoroApiMixin:
-    # ---------- 初始化 ----------
+class PlayerPomodoroHost(Protocol):
+    """番茄钟服务需要播放器宿主提供的全部能力。"""
 
-    def _init_pomodoro(self, base: Path) -> None:
-        self.pomodoro = PomodoroStore(base / "pomodoro.json")
-        self.pomo_sessions = SessionLog(base / "pomodoro-sessions.json")
-        self._pomo_media = MediaHub()
-        self.warnings.extend(self.pomodoro.load_locked())
-        self.warnings.extend(self.pomo_sessions.load())
-        if self.pomodoro.sanitize_playlists(set(self.playlists.items)):
-            self.pomodoro.save()
-        self._pomo_session = self._new_pomo_session()
+    pomodoro: PomodoroStore
+    pomo_sessions: SessionLog
+    _pomo_media: MediaHub
+    _lock: threading.RLock
+    _window: Any
+    library: Any
+    playlists: Any
+    session: PlayerSession
+    _rng: Any
+    warnings: list[str]
+
+    def _available(self, md5: str) -> bool: ...
+
+    def _should_skip(self, playlist_uid: str, md5: str) -> bool: ...
+
+    def _on_auto_skip(self, playlist_uid: str, md5: str) -> None: ...
+
+    def _snapshot(self) -> dict[str, Any]: ...
+
+    def _reload_records(self) -> None: ...
+
+    def _record_song(
+        self,
+        playlist_uid: str | None,
+        mode: str,
+        md5: str,
+        played_ms: int,
+        *,
+        natural: bool,
+    ) -> None: ...
+
+    def _params(self, playlist: Any) -> adaptation.Params: ...
+
+    def _command_payload(self, command: object) -> dict[str, Any] | None: ...
+
+    def _playlist_title(self, playlist: Any) -> str: ...
+
+
+class PlayerPomodoroApi:
+    def __init__(self, host: PlayerPomodoroHost) -> None:
+        self.host = host
         self._pomo_selected: str | None = None
         self._pomo_active: str | None = None
         self._pomo_done = False
@@ -103,21 +136,50 @@ class PomodoroApiMixin:
         self._pomo_phase = 0
         self._pomo_playlist_uid: str | None = None
         self._pomo_resume: dict[str, dict[str, Any]] = {}
+        self._pomo_session: PlayerSession | None = None
         self._fullscreen = False
 
+    # ---------- 宿主读取的小接口 ----------
+
+    @property
+    def active(self) -> str | None:
+        return self._pomo_active
+
+    @property
+    def selected(self) -> str | None:
+        return self._pomo_selected
+
+    def running(self) -> bool:
+        """番茄钟还没走完（完成页不算）：关窗要先问一句。"""
+        return self._pomo_active is not None and not self._pomo_done
+
+    def clear_selected(self) -> None:
+        if self._pomo_active is None:
+            self._pomo_selected = None
+
+    # ---------- 初始化 ----------
+
+    def load(self) -> None:
+        host = self.host
+        host.warnings.extend(host.pomodoro.load_locked())
+        host.warnings.extend(host.pomo_sessions.load())
+        if host.pomodoro.sanitize_playlists(set(host.playlists.items)):
+            host.pomodoro.save()
+        self._pomo_session = self._new_pomo_session()
+
     def _new_pomo_session(self) -> PlayerSession:
+        host = self.host
         return PlayerSession(
-            self.library,
-            self.playlists,
+            host.library,
+            host.playlists,
             mode="shuffle",
-            rng=self._rng,
-            hooks=Hooks(self._available, self._should_skip, self._on_auto_skip),
+            rng=host._rng,
+            hooks=Hooks(host._available, host._should_skip, host._on_auto_skip),
         )
 
-    # ---------- 快照 ----------
 
-    def _pomodoro_snapshot(self) -> dict[str, Any]:
-        self.pomodoro.reload_if_changed()
+    def snapshot(self) -> dict[str, Any]:
+        self.host.pomodoro.reload_if_changed()
         items = [
             {
                 "uid": item.uid,
@@ -126,9 +188,9 @@ class PomodoroApiMixin:
                 "total_minutes": self._pomo_total_minutes(item),
                 "active": item.uid == self._pomo_active,
             }
-            for item in self.pomodoro.item_list()
+            for item in self.host.pomodoro.item_list()
         ]
-        selected = self.pomodoro.find_item(self._pomo_selected or "")
+        selected = self.host.pomodoro.find_item(self._pomo_selected or "")
         return {
             "items": items,
             "selected": self._pomodoro_detail(selected) if selected else None,
@@ -141,7 +203,7 @@ class PomodoroApiMixin:
                         "summary": mode.summary,
                         "total_minutes": mode.total_minutes,
                     }
-                    for mode in self.pomodoro.mode_list()
+                    for mode in self.host.pomodoro.mode_list()
                 ],
                 "backgrounds": [
                     {
@@ -151,7 +213,7 @@ class PomodoroApiMixin:
                         "duration_ms": record.duration_ms,
                         "url": self._pomodoro_asset_url(record.file),
                     }
-                    for record in self.pomodoro.background_list()
+                    for record in self.host.pomodoro.background_list()
                 ],
                 "rings": [
                     {
@@ -160,7 +222,7 @@ class PomodoroApiMixin:
                         "duration_ms": record.duration_ms,
                         "url": self._pomodoro_asset_url(record.file),
                     }
-                    for record in self.pomodoro.ring_list()
+                    for record in self.host.pomodoro.ring_list()
                 ],
                 "environments": [
                     {
@@ -169,11 +231,11 @@ class PomodoroApiMixin:
                         "duration_ms": record.duration_ms,
                         "url": self._pomodoro_asset_url(record.file),
                     }
-                    for record in self.pomodoro.environment_list()
+                    for record in self.host.pomodoro.environment_list()
                 ],
                 "playlists": [
-                    {"uid": playlist.uid, "title": self._playlist_title(playlist)}
-                    for playlist in self.playlists.all()
+                    {"uid": playlist.uid, "title": self.host._playlist_title(playlist)}
+                    for playlist in self.host.playlists.all()
                     if not playlist.hidden_in_player
                 ],
                 "background_modes": list(BACKGROUND_MODES),
@@ -181,19 +243,19 @@ class PomodoroApiMixin:
                 "orders": list(PLAY_ORDERS),
             },
             "preferences": {
-                "music_volume": self.pomodoro.music_volume,
-                "environment_volume": self.pomodoro.environment_volume,
-                "hud_scale": self.pomodoro.hud_scale,
+                "music_volume": self.host.pomodoro.music_volume,
+                "environment_volume": self.host.pomodoro.environment_volume,
+                "hud_scale": self.host.pomodoro.hud_scale,
                 "hud_scale_min": HUD_SCALE_MIN,
                 "hud_scale_max": HUD_SCALE_MAX,
             },
         }
 
     def _pomodoro_detail(self, item: Pomodoro) -> dict[str, Any]:
-        mode = self.pomodoro.find_mode(item.duration_mode)
-        background = self.pomodoro.find_background(item.background or "")
-        ring = self.pomodoro.find_ring(item.ring or "")
-        environment = self.pomodoro.find_environment(item.environment or "")
+        mode = self.host.pomodoro.find_mode(item.duration_mode)
+        background = self.host.pomodoro.find_background(item.background or "")
+        ring = self.host.pomodoro.find_ring(item.ring or "")
+        environment = self.host.pomodoro.find_environment(item.environment or "")
         return {
             "uid": item.uid,
             "name": item.name,
@@ -217,15 +279,15 @@ class PomodoroApiMixin:
         }
 
     def _pomo_summary(self, item: Pomodoro) -> str:
-        mode = self.pomodoro.find_mode(item.duration_mode)
+        mode = self.host.pomodoro.find_mode(item.duration_mode)
         return mode.summary if mode else ""
 
     def _pomo_total_minutes(self, item: Pomodoro) -> int:
-        mode = self.pomodoro.find_mode(item.duration_mode)
+        mode = self.host.pomodoro.find_mode(item.duration_mode)
         return mode.total_minutes if mode else 0
 
     def _pomo_stats(self, uid: str) -> dict[str, int]:
-        stats = self.pomodoro.stats_for(uid)
+        stats = self.host.pomodoro.stats_for(uid)
         return {
             "focus_ms": stats.focus_ms,
             "rest_ms": stats.rest_ms,
@@ -239,41 +301,42 @@ class PomodoroApiMixin:
         if not path.is_file():
             return ""
         try:
-            return self._pomo_media.url(path.parent, path.name)
+            return self.host._pomo_media.url(path.parent, path.name)
         except OSError:
             return ""
 
     # ---------- 选择 ----------
 
     def select_pomodoro(self, uid: object) -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is not None:
-                return self._snapshot()
-            if isinstance(uid, str) and uid in self.pomodoro.items:
+                return self.host._snapshot()
+            if isinstance(uid, str) and uid in self.host.pomodoro.items:
                 self._pomo_selected = uid
                 # 主区域换成番茄详情后，普通播放器连控件都没有了；歌单高亮和
                 # 正在放的那首一起收掉，否则空格还能把看不见的音频放起来。
                 # 不写 player.json：下次启动仍停在上次听的歌单。
-                if self.session.playlist_uid is not None or self.session.current_md5 is not None:
-                    self.session.clear()
-                    self._reload_records()
-            return self._snapshot()
+                session = self.host.session
+                if session.playlist_uid is not None or session.current_md5 is not None:
+                    self.host.session.clear()
+                    self.host._reload_records()
+            return self.host._snapshot()
 
     def clear_pomodoro(self) -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is None:
                 self._pomo_selected = None
-            return self._snapshot()
+            return self.host._snapshot()
 
     # ---------- 开始与阶段 ----------
 
     def pomodoro_start(self, uid: object, overrides: object = None) -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is not None:
                 return {"ok": False, "message": "busy"}
             if not isinstance(uid, str):
                 return {"ok": False, "message": "pomodoro"}
-            item = self.pomodoro.find_item(uid)
+            item = self.host.pomodoro.find_item(uid)
             if item is None:
                 return {"ok": False, "message": "pomodoro"}
             plan = self._resolve_plan(item, overrides if isinstance(overrides, dict) else {})
@@ -288,10 +351,10 @@ class PomodoroApiMixin:
             self._pomo_resume = {}
             self._pomo_session = self._new_pomo_session()
             try:
-                self.pomodoro.touch_used(uid)
+                self.host.pomodoro.touch_used(uid)
             except Exception:  # 统计是附加物，写不进去也要能开始
                 logger.exception("记录番茄钟最近使用时间失败：%s", uid)
-            self.session.set_playing(False)
+            self.host.session.set_playing(False)
             return {"ok": True, "plan": plan}
 
     def pomodoro_phase(
@@ -303,7 +366,7 @@ class PomodoroApiMixin:
         毫秒）。换段时网页先走 ``pomodoro_leave_phase``，续播点与结算都在那里
         做完；这里再收到同一份数据只是覆盖成一样的值。
         """
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is None or self._pomo_plan is None:
                 return {"ok": False}
             phase_index = index if isinstance(index, int) and not isinstance(index, bool) else 0
@@ -321,7 +384,7 @@ class PomodoroApiMixin:
             if self._pomo_session.mode != config["order"]:
                 self._pomo_session.set_mode(config["order"])
             if (
-                self.playlists.get(playlist_uid) is not None
+                self.host.playlists.get(playlist_uid) is not None
                 and playlist_uid == self._pomo_playlist_uid
                 and self._pomo_session.current_md5
             ):
@@ -343,7 +406,7 @@ class PomodoroApiMixin:
                     self._pomo_playlist_uid = None
                     return {"ok": True, "phase": phase, "play": False, "reason": "missing"}
                 self._pomo_playlist_uid = playlist_uid
-                command = self._command_payload(self._pomo_session.command)
+                command = self.host._command_payload(self._pomo_session.command)
                 if command is not None and self._pomo_session.current_md5 == saved.get("md5"):
                     # 上一段放了一半就换段：这一首的计时器从已放的时长接着走。
                     command["played_ms"] = non_negative_int(saved.get("played_ms"))
@@ -362,7 +425,7 @@ class PomodoroApiMixin:
                 "ok": True,
                 "phase": phase,
                 "play": True,
-                "command": self._command_payload(self._pomo_session.command),
+                "command": self.host._command_payload(self._pomo_session.command),
             }
 
     def pomodoro_leave_phase(
@@ -374,7 +437,7 @@ class PomodoroApiMixin:
         的时长继续；是最后一段（``final`` 或后面没有同一张歌单的段）时它被结束
         截断，播放达到歌单的时长阈值才算一遍，不够就什么都不记。
         """
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is None or self._pomo_plan is None:
                 return {"ok": False}
             md5 = previous.get("md5") if isinstance(previous, dict) else None
@@ -409,20 +472,20 @@ class PomodoroApiMixin:
         return False
 
     def _reaches_threshold(self, playlist_uid: str, md5: str, played_ms: int) -> bool:
-        playlist = self.playlists.get(playlist_uid)
+        playlist = self.host.playlists.get(playlist_uid)
         if playlist is None:
             return False
-        music = self.library.find_music(md5)
+        music = self.host.library.find_music(md5)
         duration_ms = music.duration_ms if music is not None else 0
         return adaptation.is_full_play(
-            played_ms, duration_ms, self._params(playlist).skip_percent, natural=False
+            played_ms, duration_ms, self.host._params(playlist).skip_percent, natural=False
         )
 
     def pomodoro_set_phases(
         self, focus: object = None, rest: object = None, previous: object = None
     ) -> dict[str, Any]:
         """热切换两个时段的歌单与顺序；当前段被改到别的歌单时立刻换歌。"""
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is None or self._pomo_plan is None:
                 return {"ok": False}
             self._remember_playback(previous)
@@ -432,7 +495,7 @@ class PomodoroApiMixin:
             return self.pomodoro_phase(self._pomo_phase)
 
     def _clean_phase(self, raw: object, base: object) -> dict[str, Any]:
-        return _merge_phase(self.playlists.items, base, raw, clear_invalid=True)
+        return _merge_phase(self.host.playlists.items, base, raw, clear_invalid=True)
 
     def _remember_playback(self, previous: object) -> None:
         """记住「刚离开那一段停在哪儿」，切回来时接着放。
@@ -458,43 +521,43 @@ class PomodoroApiMixin:
     def _phase_config(self, phase: str, overrides: dict[str, Any]) -> dict[str, Any]:
         plan = self._pomo_plan or {}
         base = plan.get(phase) or {"playlist": None, "order": "shuffle"}
-        return _merge_phase(self.playlists.items, base, overrides.get(phase))
+        return _merge_phase(self.host.playlists.items, base, overrides.get(phase))
 
     # ---------- 音乐 ----------
 
     def pomodoro_music_next(self, md5: object = "", played_ms: object = 0) -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is None:
                 return {"ok": False}
             if isinstance(md5, str) and md5 and md5 == self._pomo_session.current_md5:
                 self._record_pomodoro(md5, non_negative_int(played_ms), natural=False)
                 self._pomo_session.next()
-            return {"ok": True, "command": self._command_payload(self._pomo_session.command)}
+            return {"ok": True, "command": self.host._command_payload(self._pomo_session.command)}
 
     def pomodoro_music_ended(self, md5: object = "", played_ms: object = 0) -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is None:
                 return {"ok": False}
             if isinstance(md5, str) and md5 and md5 == self._pomo_session.current_md5:
                 self._record_pomodoro(md5, non_negative_int(played_ms), natural=True)
                 self._pomo_session.on_ended()
-            return {"ok": True, "command": self._command_payload(self._pomo_session.command)}
+            return {"ok": True, "command": self.host._command_payload(self._pomo_session.command)}
 
     def pomodoro_music_failed(self, md5: object = "", reason: object = "") -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             if self._pomo_active is None:
                 return {"ok": False}
             if isinstance(md5, str) and md5 == self._pomo_session.current_md5:
                 self._pomo_session.on_failed(md5)
-            return {"ok": True, "command": self._command_payload(self._pomo_session.command)}
+            return {"ok": True, "command": self.host._command_payload(self._pomo_session.command)}
 
     def pomodoro_music_playing(self, on: object = False) -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             self._pomo_session.set_playing(bool(on))
             return {"ok": True}
 
     def _record_pomodoro(self, md5: str, played_ms: int, *, natural: bool) -> None:
-        self._record_song(
+        self.host._record_song(
             self._pomo_session.playlist_uid,
             self._pomo_session.mode,
             md5,
@@ -513,12 +576,12 @@ class PomodoroApiMixin:
     ) -> dict[str, Any]:
         if not isinstance(uid, str):
             return {"ok": False}
-        with self._lock:
+        with self.host._lock:
             # 完成页已经是「走完了」的状态：这时候关窗不该再拦。
             if completed:
                 self._pomo_done = True
             try:
-                self.pomodoro.add_time(
+                self.host.pomodoro.add_time(
                     uid,
                     focus_ms=non_negative_int(focus_ms),
                     rest_ms=non_negative_int(rest_ms),
@@ -534,9 +597,9 @@ class PomodoroApiMixin:
         music: object = VOLUME_DEFAULT["music"],
         environment: object = VOLUME_DEFAULT["environment"],
     ) -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             try:
-                self.pomodoro.set_preferences(
+                self.host.pomodoro.set_preferences(
                     {
                         "music_volume": _number(music, VOLUME_DEFAULT["music"]),
                         "environment_volume": _number(
@@ -550,9 +613,9 @@ class PomodoroApiMixin:
             return {"ok": True}
 
     def pomodoro_set_hud_scale(self, value: object = HUD_SCALE_DEFAULT) -> dict[str, Any]:
-        with self._lock:
+        with self.host._lock:
             try:
-                self.pomodoro.set_preferences(
+                self.host.pomodoro.set_preferences(
                     {"hud_scale": _number(value, HUD_SCALE_DEFAULT)}
                 )
             except Exception:
@@ -570,7 +633,7 @@ class PomodoroApiMixin:
         """完整走完一轮时追加一条播放记录。网页给开始时间与两个累计时长。"""
         if not isinstance(uid, str) or not uid:
             return {"ok": False}
-        with self._lock:
+        with self.host._lock:
             if not self._append_session(
                 uid, started_at, non_negative_int(focus_ms), non_negative_int(rest_ms)
             ):
@@ -588,7 +651,7 @@ class PomodoroApiMixin:
             rest_ms=rest,
         )
         try:
-            self.pomo_sessions.append(record)
+            self.host.pomo_sessions.append(record)
         except Exception:  # 记录是附加物，写不进去不该把完成页卡住
             logger.exception("记录番茄钟播放失败：%s", uid)
             return False
@@ -608,7 +671,7 @@ class PomodoroApiMixin:
         """
         focus = non_negative_int(focus_ms)
         rest = non_negative_int(rest_ms)
-        with self._lock:
+        with self.host._lock:
             completed = self._pomo_done
             target = uid if isinstance(uid, str) and uid else (self._pomo_active or "")
             self._pomo_active = None
@@ -620,13 +683,13 @@ class PomodoroApiMixin:
             self._pomo_session = self._new_pomo_session()
             if not completed and target:
                 self._record_partial(target, started_at, focus, rest)
-            return self._snapshot()
+            return self.host._snapshot()
 
     def _record_partial(self, uid: str, started_at: object, focus: int, rest: int) -> None:
         """中途退出：专注超过门槛才留记录，阈值来自全局偏好。"""
         try:
-            self.pomodoro.reload_if_changed()
-            limit = max(0, int(self.pomodoro.record_minutes)) * 60_000
+            self.host.pomodoro.reload_if_changed()
+            limit = max(0, int(self.host.pomodoro.record_minutes)) * 60_000
         except Exception:  # 读不到偏好就按默认 20 分钟
             limit = 20 * 60_000
         if focus <= limit:
@@ -635,7 +698,7 @@ class PomodoroApiMixin:
 
     def set_fullscreen(self, on: object = False) -> dict[str, Any]:
         want = bool(on)
-        window = self._window
+        window = self.host._window
         if window is not None and want != self._fullscreen:
             try:
                 window.toggle_fullscreen()
@@ -650,18 +713,18 @@ class PomodoroApiMixin:
         mode_uid = self._override_uid(
             overrides,
             "duration_mode",
-            self.pomodoro.duration_modes,
+            self.host.pomodoro.duration_modes,
             item.duration_mode,
         )
-        mode = self.pomodoro.find_mode(mode_uid or "")
+        mode = self.host.pomodoro.find_mode(mode_uid or "")
         if mode is None:
             return None
         background_uid = self._override_uid(
-            overrides, "background", self.pomodoro.backgrounds, item.background
+            overrides, "background", self.host.pomodoro.backgrounds, item.background
         )
-        ring_uid = self._override_uid(overrides, "ring", self.pomodoro.rings, item.ring)
+        ring_uid = self._override_uid(overrides, "ring", self.host.pomodoro.rings, item.ring)
         environment_uid = self._override_uid(
-            overrides, "environment", self.pomodoro.environments, item.environment
+            overrides, "environment", self.host.pomodoro.environments, item.environment
         )
         background_mode = overrides.get("background_mode")
         if background_mode not in BACKGROUND_MODES:
@@ -671,9 +734,9 @@ class PomodoroApiMixin:
             font = item.font
         focus = self._phase_plan(item.focus, overrides.get("focus"))
         rest = self._phase_plan(item.rest, overrides.get("rest"))
-        background = self.pomodoro.find_background(background_uid or "")
-        ring = self.pomodoro.find_ring(ring_uid or "")
-        environment = self.pomodoro.find_environment(environment_uid or "")
+        background = self.host.pomodoro.find_background(background_uid or "")
+        ring = self.host.pomodoro.find_ring(ring_uid or "")
+        environment = self.host.pomodoro.find_environment(environment_uid or "")
         background_url = self._pomodoro_asset_url(background.file) if background else ""
         ring_url = self._pomodoro_asset_url(ring.file) if ring else ""
         environment_url = self._pomodoro_asset_url(environment.file) if environment else ""
@@ -693,13 +756,13 @@ class PomodoroApiMixin:
             "focus": focus,
             "rest": rest,
             "font": font,
-            "music_volume": self.pomodoro.music_volume,
-            "environment_volume": self.pomodoro.environment_volume,
-            "hud_scale": self.pomodoro.hud_scale,
-            "prep_seconds": self.pomodoro.prep_seconds,
-            "duck_ms": self.pomodoro.duck_ms,
-            "duck_ratio": self.pomodoro.duck_ratio,
-            "fade_in_ms": self.pomodoro.fade_in_ms,
+            "music_volume": self.host.pomodoro.music_volume,
+            "environment_volume": self.host.pomodoro.environment_volume,
+            "hud_scale": self.host.pomodoro.hud_scale,
+            "prep_seconds": self.host.pomodoro.prep_seconds,
+            "duck_ms": self.host.pomodoro.duck_ms,
+            "duck_ratio": self.host.pomodoro.duck_ratio,
+            "fade_in_ms": self.host.pomodoro.fade_in_ms,
         }
 
     def _override_uid(
@@ -720,10 +783,10 @@ class PomodoroApiMixin:
 
     def _phase_plan(self, base: PhaseAudio, raw: object) -> dict[str, Any]:
         result = _merge_phase(
-            self.playlists.items,
+            self.host.playlists.items,
             {"playlist": base.playlist, "order": base.order},
             raw,
         )
-        if result["playlist"] is not None and result["playlist"] not in self.playlists.items:
+        if result["playlist"] is not None and result["playlist"] not in self.host.playlists.items:
             result["playlist"] = None
         return result

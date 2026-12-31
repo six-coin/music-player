@@ -1,11 +1,15 @@
+import { T, call, esc, qs, state, toast } from "../../shared.js";
+import { apply } from "./render-overview.js";
+import { closeModal, openModal } from "./ui-widgets.js";
+
 /* 自适应统计：右侧抽屉与歌曲详情的统计条。 */
 /* ---------- 统计抽屉 ---------- */
 
-function percent(value) {
+export function percent(value) {
   return (Math.round(value * 1000) / 10).toFixed(1).replace(/\.0$/, "") + "%";
 }
 
-function rateCell(rate) {
+export function rateCell(rate) {
   const width = Math.min(100, Math.round(rate * 100));
   return (
     '<div class="rate"><div class="rate-track"><div class="rate-fill' +
@@ -14,7 +18,7 @@ function rateCell(rate) {
   );
 }
 
-function statsTable(rows, options) {
+export function statsTable(rows, options) {
   const settings = options || {};
   const head =
     "<tr><th>" + esc(T("adaptation.col_song")) + "</th>" +
@@ -50,7 +54,7 @@ function statsTable(rows, options) {
   return '<table class="drawer-table"><thead>' + head + "</thead><tbody>" + body + "</tbody></table>";
 }
 
-async function openStatsDrawer(playlist) {
+export async function openStatsDrawer(playlist) {
   const data = await call("get_playlist_stats", playlist.uid);
   if (!data || !data.ok) {
     toast(T("adaptation.stats_failed"), false);
@@ -62,7 +66,7 @@ async function openStatsDrawer(playlist) {
   qs("#drawer").hidden = false;
 }
 
-function closeDrawer() {
+export function closeDrawer() {
   if (!state.drawer) return;
   state.drawer = null;
   const drawer = qs("#drawer");
@@ -76,7 +80,7 @@ function closeDrawer() {
 }
 
 /* 清空一首歌的记录也要问一句：再小的数据点下去就没了，没有撤销。 */
-function confirmClearSongStats(md5, title) {
+export function confirmClearSongStats(md5, title) {
   const uid = state.drawer;
   if (!uid || !md5) return;
   openModal({
@@ -101,7 +105,7 @@ function confirmClearSongStats(md5, title) {
   });
 }
 
-function confirmClearPlaylistStats() {
+export function confirmClearPlaylistStats() {
   const uid = state.drawer;
   if (!uid) return;
   openModal({
@@ -123,7 +127,7 @@ function confirmClearPlaylistStats() {
   });
 }
 
-function renderDrawer(data) {
+export function renderDrawer(data) {
   const params = data.params || {};
   const note = T("adaptation.stats_note", {
     window: params.window,
@@ -144,13 +148,13 @@ function renderDrawer(data) {
     body;
 }
 
-async function refreshDrawer() {
+export async function refreshDrawer() {
   if (!state.drawer) return;
   const data = await call("get_playlist_stats", state.drawer);
   if (data && data.ok) renderDrawer(data);
 }
 
-async function loadMusicStats(md5) {
+export async function loadMusicStats(md5) {
   const host = qs("#music-adapt");
   if (!host) return;
   const data = await call("get_music_stats", md5);

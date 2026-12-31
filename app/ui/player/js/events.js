@@ -1,7 +1,17 @@
+import { bindWheelVolume, call, matchKey, qs, qsa, state } from "../../shared.js";
+import { audio, playerKeys } from "./core.js";
+import { choosePicker, closePicker, loadPicker, movePicker, openPicker } from "./picker.js";
+import { callTrack, durationMs, playAudio, renderProgress, reportFailed, reportPosition, seekBy, setFill, setPlayingUI, stepVolume, togglePlay } from "./playback.js";
+import { pomodoroMusicNext } from "./pomodoro-audio.js";
+import { pomoInitSelects, pomoScaleRatio, renderPomodoroDetail } from "./pomodoro-render.js";
+import { pomo } from "./pomodoro-state.js";
+import { bindPomodoroStageEvents, startPomodoro } from "./pomodoro.js";
+import { apply } from "./render.js";
+
 /* 事件绑定：按钮、进度条、音量、audio 事件、窗口内快捷键。 */
 /* ---------- 事件 ---------- */
 
-function bindEvents() {
+export function bindEvents() {
   bindPomodoroStageEvents();
   pomoInitSelects();
   qs("#play").addEventListener("click", togglePlay);
@@ -216,7 +226,7 @@ function bindEvents() {
   });
 }
 
-function setPomodoroOverride(element, value) {
+export function setPomodoroOverride(element, value) {
   const phase = element.dataset.pomoPhase;
   const key = element.dataset.pomoOverride;
   if (!key) return;
@@ -231,7 +241,7 @@ function setPomodoroOverride(element, value) {
 
 /* 快捷键全部来自设置：快照里的 keys 就是当前绑定，认不出来就不响应。
    顺序即优先级——设置页会拦住重复绑定，手改出来的重复键按这个顺序取第一个。 */
-function runShortcut(event) {
+export function runShortcut(event) {
   const keys = playerKeys();
   if (matchKey(event, keys.play_pause)) {
     togglePlay();

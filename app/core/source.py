@@ -207,13 +207,18 @@ def _restore_file(path: Path, payload: bytes | None) -> None:
         logger.exception("回滚文件失败：%s", path)
 
 
-def delete_musics(
+def remove_musics(
     md5s: list[str],
     library: Library,
     playlists: PlaylistStore,
     stats: StatsStore,
     totals: TotalStore | None = None,
-) -> DeleteReport:
+) -> tuple[DeleteReport, list[tuple[Path, str]]]:
+    """从库、歌单、统计里摘掉这些歌并落盘；返回报告与待送回收站的文件。
+
+    回收站操作可能很慢（要调系统外壳），由调用方在库锁外执行；本函数只做
+    数据事务，失败时整体回滚。
+    """
     report = DeleteReport()
     library_backup = library.to_payload()
     playlist_backup = playlists.to_payload()
@@ -225,7 +230,7 @@ def delete_musics(
         if music is not None:
             targets.append((md5, music))
     if not targets:
-        return report
+        return report, []
 
     # 统计与总播放也一起纳入回滚：任何一步失败都恢复到删除前的完整状态。
     try:
@@ -265,10 +270,33 @@ def delete_musics(
 
     report.playlists = len(changed_playlists)
     # 数据全部落盘成功后再送回收站：回收站里的文件无法参与内存回滚。
-    for md5, music in targets:
+    pending = [
+        (paths.music_path(md5, music.ext), sanitize_filename(music.title))
+        for md5, music in targets
+    ]
+    return report, pending
+
+
+def recycle_files(pending: list[tuple[Path, str]]) -> int:
+    """把待删文件逐个送进回收站，返回成功数量；失败只记日志。"""
+    recycled = 0
+    for path, title in pending:
         try:
-            if recycle.recycle_as(paths.music_path(md5, music.ext), sanitize_filename(music.title)):
-                report.recycled += 1
+            if recycle.recycle_as(path, title):
+                recycled += 1
         except Exception:
-            logger.exception("送回收站失败：%s", md5)
+            logger.exception("送回收站失败：%s", path.stem)
+    return recycled
+
+
+def delete_musics(
+    md5s: list[str],
+    library: Library,
+    playlists: PlaylistStore,
+    stats: StatsStore,
+    totals: TotalStore | None = None,
+) -> DeleteReport:
+    """一次完成数据删除与回收站清理（同步调用方与测试用）。"""
+    report, pending = remove_musics(md5s, library, playlists, stats, totals)
+    report.recycled = recycle_files(pending)
     return report

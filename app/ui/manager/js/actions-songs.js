@@ -1,7 +1,14 @@
+import { T, call, esc, filterPickRows, formatDuration, qs, qsa, state, toast, watchTask } from "../../shared.js";
+import { dependencyMarkup, playlistDeps, playlistsWithSong } from "./actions-library.js";
+import { musicByMd5, snapshotDefaults, sortedAuthors } from "./core.js";
+import { apply } from "./render-overview.js";
+import { settingValue } from "./render-settings.js";
+import { closeModal, modalState, openModal } from "./ui-widgets.js";
+
 /* 歌曲的编辑动作：改名、作者、别名、批量、换源、删除、试听。 */
 /* ---------- 名称编辑（防抖） ---------- */
 
-function scheduleNameSave(input) {
+export function scheduleNameSave(input) {
   if (!state.active) return;
   input.classList.remove("invalid");
   window.clearTimeout(state.nameTimer);
@@ -12,7 +19,7 @@ function scheduleNameSave(input) {
   }, 420);
 }
 
-async function saveName(md5, value) {
+export async function saveName(md5, value) {
   const result = await call("update_music_name", md5, value);
   const input = qs("#song-name");
   if (!result || !result.ok) {
@@ -29,7 +36,7 @@ async function saveName(md5, value) {
   if (row) row.textContent = value.trim();
 }
 
-async function flushNameSave() {
+export async function flushNameSave() {
   if (!state.nameTimer) return;
   window.clearTimeout(state.nameTimer);
   state.nameTimer = null;
@@ -38,11 +45,11 @@ async function flushNameSave() {
 }
 /* ---------- 试听 ---------- */
 
-function auditionAudio() {
+export function auditionAudio() {
   return qs("#audition-audio");
 }
 
-async function auditionPlay(md5) {
+export async function auditionPlay(md5) {
   const info = await call("audition_url", md5);
   if (!info || !info.ok) {
     toast((info && info.message) || T("audition.failed"), false);
@@ -75,7 +82,7 @@ async function auditionPlay(md5) {
   }
 }
 
-function auditionStop() {
+export function auditionStop() {
   const audio = auditionAudio();
   audio.pause();
   audio.removeAttribute("src");
@@ -86,7 +93,7 @@ function auditionStop() {
   qs("#app").classList.remove("has-audition");
 }
 
-function syncAudition() {
+export function syncAudition() {
   const audio = auditionAudio();
   const playing = Boolean(audio.src) && !audio.paused && !audio.ended;
   const toggle = qs("#audition-toggle");
@@ -102,7 +109,7 @@ function syncAudition() {
 }
 /* ---------- 作者选择 ---------- */
 
-function openAuthorPicker(music) {
+export function openAuthorPicker(music) {
   const selected = (music.authors || []).slice();
 
   const body =
@@ -238,7 +245,7 @@ function openAuthorPicker(music) {
 }
 /* ---------- 别名 ---------- */
 
-function openAliasEditor(music) {
+export function openAliasEditor(music) {
   openModal({
     title: T("alias.title"),
     body:
@@ -310,7 +317,7 @@ function openAliasEditor(music) {
 }
 /* ---------- 批量操作 ---------- */
 
-function openBatchTags() {
+export function openBatchTags() {
   const md5s = Array.from(state.selection);
   if (!md5s.length) return;
   const chosen = new Set();
@@ -368,7 +375,7 @@ function openBatchTags() {
   });
 }
 
-function openBatchPlaylist() {
+export function openBatchPlaylist() {
   const md5s = Array.from(state.selection);
   if (!md5s.length) return;
   const manuals = (state.data.playlists || []).filter(function (playlist) {
@@ -421,7 +428,7 @@ function openBatchPlaylist() {
 }
 /* ---------- 换源与删除 ---------- */
 
-async function replaceSource(music) {
+export async function replaceSource(music) {
   const picked = await call("browse_audio");
   if (!picked || !picked.path) return;
   const started = await call("start_replace_source", music.md5, picked.path);
@@ -429,7 +436,7 @@ async function replaceSource(music) {
   openReplaceModal(started.task_id, music);
 }
 
-function openReplaceModal(taskId, music) {
+export function openReplaceModal(taskId, music) {
   openModal({
     title: T("song.replace_title"),
     body:
@@ -446,7 +453,7 @@ function openReplaceModal(taskId, music) {
       // 轮询连续失败也要把弹窗解锁，否则 dismissible:false 的进度框会把用户困住。
       const line = qs("#replace-line");
       if (line) line.textContent = T("song.replace_failed");
-      modalDismissible = true;
+      modalState.dismissible = true;
       qs("#modal-close").hidden = false;
     },
     onDone: async function (task) {
@@ -493,14 +500,14 @@ function openReplaceModal(taskId, music) {
       button.textContent = T("action.close");
       button.addEventListener("click", closeModal);
       actions.appendChild(button);
-      modalDismissible = true;
+      modalState.dismissible = true;
       qs("#modal-close").hidden = false;
     },
   });
 }
 
 /* 导出：后端弹目录选择框，把原文件按「歌名 - 作者.后缀」复制过去。 */
-async function exportSongs(md5s) {
+export async function exportSongs(md5s) {
   const list = (md5s || []).filter(function (md5) {
     return Boolean(musicByMd5(md5));
   });
@@ -522,7 +529,7 @@ async function exportSongs(md5s) {
   toast(T("export.done", { count: result.exported, folder: result.folder }), true);
 }
 
-function confirmDeleteSongs(md5s) {
+export function confirmDeleteSongs(md5s) {
   const list = (md5s || []).filter(function (md5) {
     return Boolean(musicByMd5(md5));
   });

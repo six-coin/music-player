@@ -1,6 +1,9 @@
+import { state } from "../../shared.js";
+import { loadTrack } from "./playback.js";
+
 /* 播放器专属状态与快捷键兜底表。
    通用工具（选择器、桥接、文案、Toast、键位写法等）在 ../shared.js。 */
-const state = {
+Object.assign(state, {
   data: null,
   strings: {},
   commandSeq: 0,
@@ -27,13 +30,13 @@ const state = {
   pomoOverrides: {},
   pomoDetailUid: null,
   pomoView: null,
-};
+});
 
-const audio = document.getElementById("audio");
+export const audio = document.getElementById("audio");
 
 /* 与 app/keymap.py 的 DEFAULTS["player"] 对应。快照总会带上设置里的真实绑定，
    这张表只是桥接就绪之前那一下的兜底。写法必须与 Python 侧一致（规范形式）。 */
-const KEY_DEFAULTS = {
+export const KEY_DEFAULTS = {
   play_pause: "Space",
   next: "Ctrl+C",
   prev: "Ctrl+ArrowLeft",
@@ -45,7 +48,7 @@ const KEY_DEFAULTS = {
   pick_loop: "Ctrl+L",
 };
 
-function playerKeys() {
+export function playerKeys() {
   const saved = (state.data && state.data.keys) || {};
   const table = {};
   Object.keys(KEY_DEFAULTS).forEach(function (id) {

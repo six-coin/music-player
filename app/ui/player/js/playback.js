@@ -1,7 +1,11 @@
+import { T, call, formatDuration, qs, state, toast } from "../../shared.js";
+import { audio } from "./core.js";
+import { apply } from "./render.js";
+
 /* 播放执行：把 command 变成 audio 的动作，并统计真实播放时长。 */
 /* ---------- 命令 ---------- */
 
-function runCommand(command) {
+export function runCommand(command) {
   if (!command || command.seq === state.commandSeq) return;
   state.commandSeq = command.seq;
   if (command.kind === "stop") {
@@ -11,7 +15,7 @@ function runCommand(command) {
   loadTrack(command);
 }
 
-function loadTrack(command) {
+export function loadTrack(command) {
   if (!command.url) {
     stopAudio();
     if (command.reason === "media") toast(T("player.notice.media_server"));
@@ -37,7 +41,7 @@ function loadTrack(command) {
   }
 }
 
-function stopAudio() {
+export function stopAudio() {
   window.clearTimeout(state.startTimer);
   state.trackToken += 1;
   state.currentUrl = "";
@@ -50,7 +54,7 @@ function stopAudio() {
   renderProgress();
 }
 
-function playAudio() {
+export function playAudio() {
   const token = state.trackToken;
   const md5 = state.data && state.data.track ? state.data.track.md5 : "";
   const result = audio.play();
@@ -69,7 +73,7 @@ function playAudio() {
   }
 }
 
-function togglePlay() {
+export function togglePlay() {
   if (!state.data || !state.data.track) return;
   if (audio.paused) playAudio();
   else audio.pause();
@@ -77,7 +81,7 @@ function togglePlay() {
 
 /* 失败必须记在真正失败的那首歌上：旧曲目迟到的 play() 拒绝不能把当前这首
    判死，否则会一路连带把整张歌单都标成失败。 */
-function reportFailed(reason, md5, token) {
+export function reportFailed(reason, md5, token) {
   const data = state.data;
   const current = data && data.track ? data.track.md5 : "";
   const target = md5 || current;
@@ -89,14 +93,14 @@ function reportFailed(reason, md5, token) {
   call("track_failed", target, reason).then(apply);
 }
 
-function reportPosition() {
+export function reportPosition() {
   if (!state.data || !state.data.track) return;
   const ms = Math.round((audio.currentTime || 0) * 1000);
   if (!isFinite(ms)) return;
   call("report_position", ms);
 }
 
-function callTrack(method) {
+export function callTrack(method) {
   const data = state.data;
   const md5 = data && data.track ? data.track.md5 : "";
   call(method, md5, Math.round(state.playedMs)).then(apply);
@@ -104,17 +108,17 @@ function callTrack(method) {
 
 /* ---------- 进度 ---------- */
 
-function durationMs() {
+export function durationMs() {
   if (isFinite(audio.duration) && audio.duration > 0) return audio.duration * 1000;
   return state.data && state.data.track ? state.data.track.duration_ms || 0 : 0;
 }
 
-function setFill(slider, ratio) {
+export function setFill(slider, ratio) {
   const percent = Math.round(Math.min(1, Math.max(0, ratio)) * 1000) / 10;
   slider.style.setProperty("--fill", percent + "%");
 }
 
-function renderProgress() {
+export function renderProgress() {
   const duration = durationMs();
   const track = state.data && state.data.track ? state.data.track : null;
   let position;
@@ -136,13 +140,13 @@ function renderProgress() {
   setFill(seek, ratio);
 }
 
-function setPlayingUI(playing) {
+export function setPlayingUI(playing) {
   const button = qs("#play");
   button.dataset.playing = playing ? "true" : "false";
   button.setAttribute("aria-label", T(playing ? "player.action.pause" : "player.action.play"));
 }
 
-function stepVolume(delta) {
+export function stepVolume(delta) {
   const slider = qs("#volume");
   const value = Math.min(100, Math.max(0, Number(slider.value) + delta));
   slider.value = String(value);
@@ -153,7 +157,7 @@ function stepVolume(delta) {
   call("set_volume", value / 100);
 }
 
-function seekBy(delta) {
+export function seekBy(delta) {
   const duration = durationMs();
   if (duration <= 0) return;
   const target = Math.min(duration, Math.max(0, (audio.currentTime || 0) * 1000 + delta));
@@ -162,7 +166,7 @@ function seekBy(delta) {
   reportPosition();
 }
 
-function tick() {
+export function tick() {
   const now = performance.now();
   if (!audio.paused && !audio.ended) {
     state.playedMs += Math.min(now - state.lastTick, 500);

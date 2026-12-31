@@ -55,6 +55,8 @@ class PlaylistStore:
         self.items: dict[str, Playlist] = {}
         self.default_uid = ""
         self.warnings: list[str] = []
+        #: 每次内容变化（增删改、载入、保存、回滚）都自增；快照缓存据此失效。
+        self.revision = 0
 
     # ---------- 读写 ----------
 
@@ -62,6 +64,7 @@ class PlaylistStore:
         self.items.clear()
         self.warnings = []
         self.default_uid = ""
+        self.revision += 1
 
         if not self.path.exists():
             self._ensure_default()
@@ -127,6 +130,7 @@ class PlaylistStore:
 
     def save(self) -> None:
         atomic.write_json(self.path, self.to_payload())
+        self.revision += 1
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -143,6 +147,7 @@ class PlaylistStore:
             self.items[playlist.uid] = playlist
         self.default_uid = payload.get("default_uid", "")
         self._ensure_default()
+        self.revision += 1
 
     # ---------- 查询 ----------
 
@@ -179,6 +184,7 @@ class PlaylistStore:
         playlist.normalize()
         playlist.validate()
         self.items[playlist.uid] = playlist
+        self.revision += 1
         return playlist
 
     def remove(self, uid: str) -> bool:
@@ -186,6 +192,7 @@ class PlaylistStore:
         if playlist is None or playlist.builtin:
             return False
         del self.items[uid]
+        self.revision += 1
         return True
 
     def reorder(self, order: list[str]) -> None:
@@ -203,11 +210,13 @@ class PlaylistStore:
             if uid not in result:
                 result[uid] = playlist
         self.items = result
+        self.revision += 1
 
     def touch(self, uid: str) -> None:
         playlist = self.items.get(uid)
         if playlist is not None:
             playlist.updated_at = int(time.time())
+            self.revision += 1
 
     def set_default_source(self, source_uid: str | None) -> bool:
         """给默认歌单换一个来源歌单；来源必须是另一个非内置歌单。"""
@@ -215,6 +224,7 @@ class PlaylistStore:
         if source_uid in (None, ""):
             default.source_uid = None
             default.updated_at = int(time.time())
+            self.revision += 1
             return True
         if not isinstance(source_uid, str):
             return False
@@ -223,6 +233,7 @@ class PlaylistStore:
             return False
         default.source_uid = target.uid
         default.updated_at = int(time.time())
+        self.revision += 1
         return True
 
     def set_hidden_in_player(self, uid: str, hidden: bool) -> bool:
@@ -231,6 +242,7 @@ class PlaylistStore:
             return False
         playlist.hidden_in_player = bool(hidden)
         playlist.updated_at = int(time.time())
+        self.revision += 1
         return True
 
     # ---------- 换源与删除 ----------
@@ -254,6 +266,8 @@ class PlaylistStore:
             if touched:
                 playlist.updated_at = int(time.time())
                 changed += 1
+        if changed:
+            self.revision += 1
         return changed
 
     def drop_song(self, md5: str) -> list[str]:
@@ -271,6 +285,8 @@ class PlaylistStore:
             if touched:
                 playlist.updated_at = int(time.time())
                 changed.append(playlist.uid)
+        if changed:
+            self.revision += 1
         return changed
 
     # ---------- 解析 ----------

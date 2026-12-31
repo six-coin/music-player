@@ -1,7 +1,12 @@
+import { T, applyTheme, esc, prettyKey, qs, qsa, state, toast } from "../../shared.js";
+import { audio, playerKeys } from "./core.js";
+import { runCommand, setFill } from "./playback.js";
+import { renderPomodoroDetail, renderPomodoros } from "./pomodoro-render.js";
+
 /* 渲染：快照进来到界面出去，只读状态、不发命令。 */
 /* ---------- 快照 ---------- */
 
-function apply(data) {
+export function apply(data) {
   if (!data || !data.ok) return;
   state.data = data;
   applyTheme(data.theme);
@@ -19,7 +24,7 @@ function apply(data) {
   if (data.command) runCommand(data.command);
 }
 
-function renderPlaylists() {
+export function renderPlaylists() {
   const list = qs("#playlists");
   const top = list.scrollTop;
   list.innerHTML = state.data.playlists
@@ -42,7 +47,7 @@ function renderPlaylists() {
   list.scrollTop = top;
 }
 
-function renderTrack() {
+export function renderTrack() {
   const data = state.data;
   const track = data.track;
   const md5 = track ? track.md5 : null;
@@ -67,7 +72,7 @@ function renderTrack() {
 }
 
 /* 卡片顶部：这是哪个歌单，以及它有没有开自适应。 */
-function renderTrackHead(playlist) {
+export function renderTrackHead(playlist) {
   const head = qs("#track-head");
   head.hidden = !playlist;
   if (!playlist) return;
@@ -86,7 +91,7 @@ function renderTrackHead(playlist) {
   );
 }
 
-function renderTransport() {
+export function renderTransport() {
   const data = state.data;
   qs("#prev").disabled = !data.transport.can_prev;
   qs("#next").disabled = !data.transport.can_next;
@@ -114,7 +119,7 @@ function renderTransport() {
   });
 }
 
-function renderQueue() {
+export function renderQueue() {
   const data = state.data;
   const list = qs("#queue-list");
   const top = list.scrollTop;
@@ -172,7 +177,7 @@ function renderQueue() {
   }
 }
 
-function renderEmpty() {
+export function renderEmpty() {
   const empty = state.data.empty;
   const box = qs("#empty");
   const playing = qs("#playing");
@@ -188,7 +193,7 @@ function renderEmpty() {
   qs("#empty-action").hidden = empty === "no_selection";
 }
 
-function renderVolume() {
+export function renderVolume() {
   const volume = Math.round((state.data.volume || 0) * 100);
   const slider = qs("#volume");
   slider.value = String(volume);
@@ -197,7 +202,7 @@ function renderVolume() {
   audio.volume = Math.min(1, Math.max(0, volume / 100));
 }
 
-function renderNotice() {
+export function renderNotice() {
   const notice = state.data.notice;
   if (!notice || notice.seq === state.noticeSeq) return;
   state.noticeSeq = notice.seq;

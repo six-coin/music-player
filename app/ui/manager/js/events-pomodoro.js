@@ -1,13 +1,20 @@
+import { bindDragSort, call, qs, state } from "../../shared.js";
+import { applyPomodoroAuditionVolume, flushPomodoroNameSave, importPomodoroAsset, openCreateDurationMode, openCreatePomodoro, openPomodoroMenu, pomodoroAddRound, pomodoroRemoveRound, pomodoroUpdateSegment, schedulePomodoroNameSave, seekPomodoroAudition, syncPomodoroAudition, togglePomodoroAudition } from "./actions-pomodoro.js";
+import { animateDetail } from "./navigation.js";
+import { apply } from "./render-overview.js";
+import { pomoField } from "./render-pomodoro-detail.js";
+import { renderPomodoroNav } from "./render-pomodoro.js";
+
 /* 番茄分区的事件绑定：分组列表、详情、拖拽、内嵌试听。 */
 /* 三处描述框（番茄钟 / 时长模式 / 资源）共用一套保存逻辑。 */
-function isPomodoroDescription(node) {
+export function isPomodoroDescription(node) {
   if (!node || !node.matches) return false;
   return node.matches(
     "[data-pomo-description], [data-pomo-mode-description], [data-pomo-asset-description]"
   );
 }
 
-function bindPomodoroEvents() {
+export function bindPomodoroEvents() {
   const nav = qs("#pomodoro-nav");
   const detail = qs("#pomodoro-detail");
   if (!nav || !detail) return;
@@ -168,7 +175,7 @@ function bindPomodoroEvents() {
   }
 }
 
-async function selectPomodoroOverview() {
+export async function selectPomodoroOverview() {
   const same = state.activeKind === "pomodoro_overview";
   const data = await call("select_pomodoro_overview");
   if (!data) return;
@@ -176,7 +183,7 @@ async function selectPomodoroOverview() {
   if (!same) animateDetail("pomodoro-detail");
 }
 
-async function selectPomodoroItem(kind, uid) {
+export async function selectPomodoroItem(kind, uid) {
   const same = state.activeKind === kind && state.active === uid;
   const data = await call("select_item", kind, uid);
   if (!data) return;
@@ -184,7 +191,7 @@ async function selectPomodoroItem(kind, uid) {
   if (!same) animateDetail("pomodoro-detail");
 }
 
-function pomodoroPatchField(phase, field, value) {
+export function pomodoroPatchField(phase, field, value) {
   if (!state.active || state.activeKind !== "pomodoro") return;
   const patch = {};
   if (phase) {
@@ -198,10 +205,10 @@ function pomodoroPatchField(phase, field, value) {
   });
 }
 
-let pomodoroDescriptionTimer = null;
-let pomodoroDescriptionInput = null;
+export let pomodoroDescriptionTimer = null;
+export let pomodoroDescriptionInput = null;
 
-function schedulePomodoroDescriptionSave(input) {
+export function schedulePomodoroDescriptionSave(input) {
   window.clearTimeout(pomodoroDescriptionTimer);
   pomodoroDescriptionInput = input;
   pomodoroDescriptionTimer = window.setTimeout(function () {
@@ -212,7 +219,7 @@ function schedulePomodoroDescriptionSave(input) {
 }
 
 /* 关窗时调用：把还在防抖窗口里的那段描述写下去。 */
-function flushPomodoroDescriptionSave() {
+export function flushPomodoroDescriptionSave() {
   if (!pomodoroDescriptionTimer) return;
   window.clearTimeout(pomodoroDescriptionTimer);
   pomodoroDescriptionTimer = null;
@@ -221,7 +228,7 @@ function flushPomodoroDescriptionSave() {
   if (input) savePomodoroDescription(input);
 }
 
-async function savePomodoroDescription(input) {
+export async function savePomodoroDescription(input) {
   if (!input) return;
   window.clearTimeout(pomodoroDescriptionTimer);
   pomodoroDescriptionTimer = null;
@@ -244,7 +251,7 @@ async function savePomodoroDescription(input) {
 }
 
 /* 分组内拖拽：只允许同组，松手时把这一组的 uid 顺序交给后端。 */
-function bindPomodoroGroupDrag(host) {
+export function bindPomodoroGroupDrag(host) {
   bindDragSort(host, {
     row: "[data-pomo-row]",
     key: function (node) {

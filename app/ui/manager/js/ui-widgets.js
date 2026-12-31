@@ -1,7 +1,12 @@
+import { T, applySelectValue, closeOpenSelects, esc, qs, qsa, renderSelectMarkup, state, stepSelectOption, toggleSelectOpen } from "../../shared.js";
+import { auditionPlay, confirmDeleteSongs, exportSongs, openAliasEditor, replaceSource } from "./actions-songs.js";
+import { selectMusic } from "./navigation.js";
+import { renderSongList } from "./render-songs.js";
+
 /* 通用控件：自绘下拉框、右键菜单、弹窗。 */
 /* ---------- 自绘下拉框 ---------- */
 
-const MANAGER_SELECT = {
+export const MANAGER_SELECT = {
   root: "select",
   option: "select-option",
   activeClass: "active",
@@ -10,23 +15,23 @@ const MANAGER_SELECT = {
   arrow: "select-arrow",
 };
 
-function selectMarkup(attrs, options, value, size, extraClass) {
+export function selectMarkup(attrs, options, value, size, extraClass) {
   const classes =
     "select " + (size === undefined ? "small" : size) + (extraClass ? " " + extraClass : "");
   return renderSelectMarkup(attrs, options, value, MANAGER_SELECT, classes);
 }
 
-function setSelectValue(select, value, notify) {
+export function setSelectValue(select, value, notify) {
   applySelectValue(select, value, notify, MANAGER_SELECT);
 }
 
-function closeSelects(except) {
+export function closeSelects(except) {
   closeOpenSelects(except, MANAGER_SELECT);
 }
 
 /* 菜单按视口定位：首次运行那种矮弹窗里，绝对定位的菜单会被卡片裁掉。
    改成 fixed 之后菜单能盖在卡片外面，语言再多也展得开。 */
-function placeSelectMenu(select) {
+export function placeSelectMenu(select) {
   const menu = select.querySelector(".select-menu");
   if (!menu) return;
   const rect = select.getBoundingClientRect();
@@ -46,15 +51,15 @@ function placeSelectMenu(select) {
   menu.style.top = Math.max(8, top) + "px";
 }
 
-function toggleSelect(select) {
+export function toggleSelect(select) {
   toggleSelectOpen(select, MANAGER_SELECT, placeSelectMenu);
 }
 
-function stepSelect(select, delta) {
+export function stepSelect(select, delta) {
   stepSelectOption(select, delta, MANAGER_SELECT);
 }
 
-function initSelects() {
+export function initSelects() {
   // 滚动或改窗口大小时菜单会飘走，直接收起。
   window.addEventListener("resize", function () {
     closeSelects();
@@ -110,7 +115,7 @@ function initSelects() {
   );
 }
 
-function setupSortSelect() {
+export function setupSortSelect() {
   const select = qs("#songs-sort");
   if (!select) return;
   refreshSortSelect();
@@ -122,7 +127,7 @@ function setupSortSelect() {
   });
 }
 
-function sortOptions() {
+export function sortOptions() {
   return [
     { value: "title", label: T("songs.sort_title") },
     { value: "attention", label: T("songs.sort_attention") },
@@ -134,7 +139,7 @@ function sortOptions() {
 
 /* 只重建文案，不动事件绑定：切换语言时要能再调一次，否则下拉框会一直停在
    建它时那种语言里。 */
-function refreshSortSelect() {
+export function refreshSortSelect() {
   const select = qs("#songs-sort");
   if (!select) return;
   const options = sortOptions();
@@ -155,7 +160,7 @@ function refreshSortSelect() {
 }
 /* ---------- 菜单 ---------- */
 
-function songMenuItems(music) {
+export function songMenuItems(music) {
   return [
     {
       label: T("audition.play"),
@@ -190,14 +195,14 @@ function songMenuItems(music) {
   ];
 }
 
-function closeMenu() {
+export function closeMenu() {
   const menu = qs("#menu");
   menu.hidden = true;
   menu.innerHTML = "";
 }
 
 /* 标签用量浮窗：点列表里的「n 首」弹出歌曲清单，点外面或按 Esc 收起。 */
-function closeSongPopover() {
+export function closeSongPopover() {
   const pop = qs("#song-popover");
   if (!pop) return;
   pop.hidden = true;
@@ -205,7 +210,7 @@ function closeSongPopover() {
   pop._anchor = null;
 }
 
-function openSongPopover(anchor, title, songs) {
+export function openSongPopover(anchor, title, songs) {
   let pop = qs("#song-popover");
   if (!pop) {
     pop = document.createElement("div");
@@ -281,7 +286,7 @@ function openSongPopover(anchor, title, songs) {
   };
 }
 
-function openMenu(anchor, items) {
+export function openMenu(anchor, items) {
   closeSongPopover();
   const menu = qs("#menu");
   menu.innerHTML = items
@@ -319,20 +324,18 @@ function openMenu(anchor, items) {
 }
 /* ---------- 弹窗 ---------- */
 
-let modalDismissible = true;
+export const modalState = { dismissible: true, backdropClosable: true, timer: null };
 /* 点遮罩是否关闭：导入这类「正在干活」的弹窗必须由用户按按钮关，不能误触空白。 */
-let modalBackdropClosable = true;
-let modalTimer = null;
 
-function closeModal(after) {
-  if (!modalDismissible) return;
+export function closeModal(after) {
+  if (!modalState.dismissible) return;
   const modal = qs("#modal");
   if (modal.hidden) return;
-  modalDismissible = true;
+  modalState.dismissible = true;
   qs("#app").inert = false;
   modal.classList.add("is-closing");
-  window.clearTimeout(modalTimer);
-  modalTimer = window.setTimeout(function () {
+  window.clearTimeout(modalState.timer);
+  modalState.timer = window.setTimeout(function () {
     modal.hidden = true;
     modal.classList.remove("is-closing");
     qs("#modal-body").innerHTML = "";
@@ -342,11 +345,11 @@ function closeModal(after) {
   }, 160);
 }
 
-function openModal(options) {
+export function openModal(options) {
   const modal = qs("#modal");
   const card = qs("#modal-card");
   const body = qs("#modal-body");
-  window.clearTimeout(modalTimer);
+  window.clearTimeout(modalState.timer);
   modal.classList.remove("is-closing");
   closeMenu();
   closeSongPopover();
@@ -367,23 +370,23 @@ function openModal(options) {
     button.addEventListener("click", function (event) {
       // 按钮是显式动作：弹窗不允许 Esc 关闭时，按钮仍然要能把它关掉。
       // 否则「必须读完的使用说明」会把首次运行卡死在这一屏。
-      modalDismissible = true;
+      modalState.dismissible = true;
       action.onClick(event);
     });
     qs("#modal-actions").appendChild(button);
   });
 
   card.classList.toggle("wide", Boolean(options.wide));
-  modalDismissible = options.dismissible !== false;
-  modalBackdropClosable = options.backdropDismissible !== false;
-  qs("#modal-close").hidden = !modalDismissible;
+  modalState.dismissible = options.dismissible !== false;
+  modalState.backdropClosable = options.backdropDismissible !== false;
+  qs("#modal-close").hidden = !modalState.dismissible;
   modal.hidden = false;
   card.focus();
 
   if (options.onMount) options.onMount();
 }
 
-function trapFocus(event) {
+export function trapFocus(event) {
   if (event.key !== "Tab") return;
   const card = qs("#modal-card");
   const focusables = qsa(

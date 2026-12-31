@@ -7,9 +7,12 @@
   <link rel="stylesheet" href="styles.css">
   <script>
     // 首帧前先把主题定下来，避免深色模式下先白一下。
+    // 界面从随机端口的本机服务加载，localStorage 换端口就不通用了；
+    // 启动参数 ?theme=dark|light 由 Python 按设置拼好，优先用它。
     (function () {
       try {
-        var saved = window.localStorage.getItem("theme");
+        var match = /[?&]theme=(light|dark)(?:&|$)/.exec(window.location.search);
+        var saved = match ? match[1] : window.localStorage.getItem("theme");
         if (saved === "light" || saved === "dark") {
           document.documentElement.dataset.theme = saved;
         } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
@@ -409,29 +412,7 @@
 
   <div class="toast-root" id="toastRoot" role="status" aria-live="polite"></div>
 
-  <!-- 没有构建步骤：按职责拆成多个普通脚本，共享全局作用域，顺序见 docs/architecture.md -->
-  <script src="../shared.js"></script>
-  <script src="js/core.js"></script>
-  <script src="js/navigation.js"></script>
-  <script src="js/ui-widgets.js"></script>
-  <script src="js/render-overview.js"></script>
-  <script src="js/render-songs.js"></script>
-  <script src="js/render-playlists.js"></script>
-  <script src="js/render-library.js"></script>
-  <script src="js/markdown.js"></script>
-  <script src="js/render-settings.js"></script>
-  <script src="js/render-pomodoro.js"></script>
-  <script src="js/stats.js"></script>
-  <script src="js/integrity.js"></script>
-  <script src="js/import.js"></script>
-  <script src="js/actions-library.js"></script>
-  <script src="js/actions-songs.js"></script>
-  <script src="js/actions-pomodoro.js"></script>
-  <script src="js/events-shell.js"></script>
-  <script src="js/events-playlists.js"></script>
-  <script src="js/events-library.js"></script>
-  <script src="js/events-panels.js"></script>
-  <script src="js/events-pomodoro.js"></script>
-  <script src="js/main.js"></script>
+  <!-- 没有构建步骤：原生 ES Module，依赖由 import/export 显式声明，入口见 docs/architecture.md -->
+  <script type="module" src="./js/main.js"></script>
 </body>
 </html>

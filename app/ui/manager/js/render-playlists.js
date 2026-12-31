@@ -1,7 +1,13 @@
+import { T, esc, formatDuration, qs, state } from "../../shared.js";
+import { adaptationRange, authorMap, musicByMd5, setPaneHTML, tagMap } from "./core.js";
+import { emptyList } from "./render-overview.js";
+import { percent } from "./stats.js";
+import { selectMarkup } from "./ui-widgets.js";
+
 /* 歌单分区：列表、详情、自适应参数卡、条件行。 */
 /* ---------- 歌单 ---------- */
 
-function playlistByUid(uid) {
+export function playlistByUid(uid) {
   return (
     ((state.data && state.data.playlists) || []).find(function (item) {
       return item.uid === uid;
@@ -9,7 +15,7 @@ function playlistByUid(uid) {
   );
 }
 
-function visiblePlaylists() {
+export function visiblePlaylists() {
   const list = (state.data && state.data.playlists) || [];
   const query = state.playlistQuery.trim().toLowerCase();
   if (!query) return list;
@@ -18,13 +24,13 @@ function visiblePlaylists() {
   });
 }
 
-function playlistKindLabel(playlist) {
+export function playlistKindLabel(playlist) {
   if (playlist.kind === "manual") return T("playlist.kind_manual");
   if (playlist.kind === "weighted") return T("playlist.kind_weighted");
   return T("playlist.kind_filter");
 }
 
-function renderPlaylistList() {
+export function renderPlaylistList() {
   const list = qs("#playlist-list");
   const total = (state.data.playlists || []).length;
   const items = visiblePlaylists();
@@ -67,7 +73,7 @@ function renderPlaylistList() {
   setPaneHTML(list, html);
 }
 
-function renderPlaylistDetail() {
+export function renderPlaylistDetail() {
   const pane = qs("#playlist-detail");
   const playlist =
     state.activeKind === "playlist" && state.active ? playlistByUid(state.active) : null;
@@ -123,7 +129,7 @@ function renderPlaylistDetail() {
   );
 }
 
-function defaultPlaylistCard(playlist) {
+export function defaultPlaylistCard(playlist) {
   const sources = ((state.data && state.data.playlists) || []).filter(function (item) {
     return !item.builtin;
   });
@@ -160,7 +166,7 @@ function defaultPlaylistCard(playlist) {
   );
 }
 
-function visibilityRow(playlist) {
+export function visibilityRow(playlist) {
   return (
     '<div class="toggle-row"><div class="toggle-body">' +
     '<div class="toggle-title">' + esc(T("playlist.hidden_in_player")) + "</div>" +
@@ -173,12 +179,12 @@ function visibilityRow(playlist) {
 
 /* ---------- 自适应 ---------- */
 
-function adaptationDefaults() {
+export function adaptationDefaults() {
   const common = (state.data && state.data.settings && state.data.settings.common) || {};
   return common.adaptation || {};
 }
 
-function adaptRow(key, label, hint, unit, value, fallback, overridden, limits) {
+export function adaptRow(key, label, hint, unit, value, fallback, overridden, limits) {
   const raw = value === null || value === undefined ? fallback : value;
   // 跳过基数存的是比例，界面上按整数百分比显示。
   const number = key === "base" ? Math.round(raw * 100) : raw;
@@ -198,7 +204,7 @@ function adaptRow(key, label, hint, unit, value, fallback, overridden, limits) {
   );
 }
 
-function adaptationCard(playlist) {
+export function adaptationCard(playlist) {
   const adapt = playlist.adaptation || {};
   const defaults = adaptationDefaults();
   const overridden = function (key) {
@@ -268,7 +274,7 @@ function adaptationCard(playlist) {
   );
 }
 
-function manualPlaylistCard(playlist) {
+export function manualPlaylistCard(playlist) {
   const musics = (playlist.entries || [])
     .map(function (md5) {
       return musicByMd5(md5);
@@ -301,7 +307,7 @@ function manualPlaylistCard(playlist) {
   );
 }
 
-function playlistErrorCard(playlist) {
+export function playlistErrorCard(playlist) {
   const detail = playlist.error_detail || {};
   const isCycle = detail.kind === "cycle";
   const title = T(isCycle ? "playlist.cycle_title" : "playlist.error_title");
@@ -318,7 +324,7 @@ function playlistErrorCard(playlist) {
   );
 }
 
-function filterPlaylistCard(playlist, weighted) {
+export function filterPlaylistCard(playlist, weighted) {
   const rows = (playlist.filters || [])
     .map(function (condition, index) {
       return filterRowMarkup(condition, index, weighted);
@@ -347,7 +353,7 @@ function filterPlaylistCard(playlist, weighted) {
   );
 }
 
-function filterRowMarkup(condition, index, weighted) {
+export function filterRowMarkup(condition, index, weighted) {
   const modeOptions = [
     { value: "include", label: T("playlist.filter_include") },
     { value: "exclude", label: T("playlist.filter_exclude") },
@@ -389,7 +395,7 @@ function filterRowMarkup(condition, index, weighted) {
   );
 }
 
-function filterSummary(condition) {
+export function filterSummary(condition) {
   const values = condition.values || [];
   if (!values.length) return T("playlist.filter_empty");
   const names = values
@@ -402,7 +408,7 @@ function filterSummary(condition) {
   return names.length > 2 ? shown + T("playlist.more", { count: names.length - 2 }) : shown;
 }
 
-function objectName(target, uid) {
+export function objectName(target, uid) {
   if (target === "music") {
     const music = musicByMd5(uid);
     return music ? music.title : "";
@@ -422,7 +428,7 @@ function objectName(target, uid) {
   return "";
 }
 
-function renderPlaylists() {
+export function renderPlaylists() {
   renderPlaylistList();
   renderPlaylistDetail();
 }

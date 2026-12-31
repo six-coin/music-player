@@ -1,30 +1,40 @@
 /* 两个界面共用的基础设施：DOM 选择器、JS 桥、文案、格式化、主题、Toast、
    快捷键写法、通用下拉框 / 拖拽排序 / 任务轮询辅助。 */
-function qs(selector, root) {
+/* 两个页面各自的 state 字段不同，但 strings 与「调用失败怎么提示」是共用的：
+   state 放在这里由页面 core.js 往里补字段，失败处理通过 onCallError 注册。 */
+export const state = { strings: {} };
+
+export let callErrorHandler = null;
+
+export function onCallError(handler) {
+  callErrorHandler = handler;
+}
+
+export function qs(selector, root) {
   return (root || document).querySelector(selector);
 }
 
-function qsa(selector, root) {
+export function qsa(selector, root) {
   return Array.prototype.slice.call((root || document).querySelectorAll(selector));
 }
 
-function esc(text) {
+export function esc(text) {
   return String(text === undefined || text === null ? "" : text).replace(/[&<>"']/g, function (ch) {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
   });
 }
 
-function bridge() {
+export function bridge() {
   return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
 }
 
-function delay(ms) {
+export function delay(ms) {
   return new Promise(function (resolve) {
     window.setTimeout(resolve, ms);
   });
 }
 
-async function call(method) {
+export async function call(method) {
   const api = bridge();
   if (!api) return null;
   const args = Array.prototype.slice.call(arguments, 1);
@@ -32,15 +42,15 @@ async function call(method) {
     return await api[method].apply(api, args);
   } catch (error) {
     console.error(method, error);
-    // 管理器把失败弹成 Toast；播放器只记控制台。页面自己定义 handleCallError 即可。
-    if (typeof handleCallError === "function") handleCallError(method, error);
+    // 管理器把失败弹成 Toast；播放器只记控制台。管理器在 core.js 里注册处理函数。
+    if (callErrorHandler) callErrorHandler(method, error);
     return null;
   }
 }
 
 /* ---------- 文案 ---------- */
 
-function T(key, values) {
+export function T(key, values) {
   const template = state.strings[key];
   if (template === undefined) return key;
   if (!values) return template;
@@ -49,12 +59,12 @@ function T(key, values) {
   });
 }
 
-async function loadStrings() {
+export async function loadStrings() {
   const table = await call("get_strings");
   state.strings = table || {};
 }
 
-function applyStrings() {
+export function applyStrings() {
   qsa("[data-i18n]").forEach(function (node) {
     node.textContent = T(node.dataset.i18n);
   });
@@ -68,11 +78,11 @@ function applyStrings() {
 
 /* ---------- 格式化 ---------- */
 
-function pad(value) {
+export function pad(value) {
   return value < 10 ? "0" + value : String(value);
 }
 
-function formatDuration(ms) {
+export function formatDuration(ms) {
   const total = Math.max(0, Math.round((ms || 0) / 1000));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
@@ -82,7 +92,7 @@ function formatDuration(ms) {
 
 /* ---------- 主题 ---------- */
 
-function applyTheme(theme) {
+export function applyTheme(theme) {
   if (!theme) return;
   document.documentElement.dataset.theme = theme;
   try {
@@ -96,7 +106,7 @@ function applyTheme(theme) {
 
 /* 写法与 app/keymap.py 一致：Ctrl → Alt → Shift → 主键。设置页录下来的组合
    原样交给后端，后端用同一个函数认，所以两边不会各说各话。 */
-const KEY_PRETTY = {
+export const KEY_PRETTY = {
   ArrowLeft: "←",
   ArrowRight: "→",
   ArrowUp: "↑",
@@ -107,9 +117,9 @@ const KEY_PRETTY = {
   PageDown: "PgDn",
 };
 
-const MODIFIER_KEYS = ["Control", "Shift", "Alt", "Meta"];
+export const MODIFIER_KEYS = ["Control", "Shift", "Alt", "Meta"];
 
-function keySpec(event) {
+export function keySpec(event) {
   const raw = event.key === " " || event.key === "Spacebar" ? "Space" : event.key;
   if (!raw || MODIFIER_KEYS.indexOf(raw) !== -1) return "";
   const parts = [];
@@ -120,7 +130,7 @@ function keySpec(event) {
   return parts.join("+");
 }
 
-function prettyKey(spec) {
+export function prettyKey(spec) {
   return String(spec || "")
     .split("+")
     .map(function (part) {
@@ -129,7 +139,7 @@ function prettyKey(spec) {
     .join("+");
 }
 
-function matchKey(event, spec) {
+export function matchKey(event, spec) {
   return !!spec && keySpec(event) === spec;
 }
 
@@ -138,14 +148,14 @@ function matchKey(event, spec) {
    所以新的一条从下面出来时，已有的会自己上移一格；最多同时三条。 */
 
 /** 记下每条现在的位置，等 DOM 改完再按位移补动画。 */
-function toastSnapshot(root) {
+export function toastSnapshot(root) {
   const map = new Map();
   for (const node of root.children) map.set(node, node.getBoundingClientRect().top);
   return map;
 }
 
 /** 把「被顶上去」的位移反向补回来再归零：看起来是往上挪了一格，而不是跳一格。 */
-function toastSettle(map) {
+export function toastSettle(map) {
   for (const entry of map) {
     const node = entry[0];
     if (!node.isConnected) continue;
@@ -161,7 +171,7 @@ function toastSettle(map) {
 }
 
 /** 让一条原地脱离文档流再飘走，后面的条目不会跟着往下掉。 */
-function toastRetire(node) {
+export function toastRetire(node) {
   if (!node.isConnected) return;
   const rect = node.getBoundingClientRect();
   const size = getComputedStyle(node);
@@ -188,7 +198,7 @@ function toastRetire(node) {
   node.remove();
 }
 
-function toastDismiss(node) {
+export function toastDismiss(node) {
   if (!node.isConnected || node.classList.contains("is-leaving")) return;
   const map = toastSnapshot(node.parentElement);
   toastRetire(node);
@@ -196,7 +206,7 @@ function toastDismiss(node) {
 }
 
 /** 弹一条状态。``ok`` 为 false 时是错误样式，停留更久。 */
-function toast(message, ok) {
+export function toast(message, ok) {
   const root = qs("#toastRoot");
   const text = String(message === undefined || message === null ? "" : message).trim();
   if (!root || !text) return;
@@ -220,7 +230,7 @@ function toast(message, ok) {
 
 /* 每格 1%。range 自己不吃滚轮，这里补上并挡掉页面滚动；
    停手 400ms 后补一次 change，复用控件原有的「写回配置」逻辑。 */
-function bindWheelVolume(input) {
+export function bindWheelVolume(input) {
   if (!input) return;
   let timer = null;
   input.addEventListener(
@@ -245,7 +255,7 @@ function bindWheelVolume(input) {
 
 /* ---------- 自绘下拉框（两个页面共用实现，类名由 cfg 决定） ---------- */
 
-function renderSelectMarkup(attrs, options, value, cfg, rootClass) {
+export function renderSelectMarkup(attrs, options, value, cfg, rootClass) {
   const current = options.find(function (item) {
     return item.value === value;
   });
@@ -268,7 +278,7 @@ function renderSelectMarkup(attrs, options, value, cfg, rootClass) {
   );
 }
 
-function applySelectValue(select, value, notify, cfg) {
+export function applySelectValue(select, value, notify, cfg) {
   select.dataset.value = value;
   const option = select.querySelector("." + cfg.option + '[data-value="' + value + '"]');
   const label = select.querySelector("." + cfg.value);
@@ -283,7 +293,7 @@ function applySelectValue(select, value, notify, cfg) {
   }
 }
 
-function closeOpenSelects(except, cfg) {
+export function closeOpenSelects(except, cfg) {
   qsa("." + cfg.root + ".open").forEach(function (select) {
     if (select === except) return;
     select.classList.remove("open");
@@ -291,7 +301,7 @@ function closeOpenSelects(except, cfg) {
   });
 }
 
-function toggleSelectOpen(select, cfg, onOpen) {
+export function toggleSelectOpen(select, cfg, onOpen) {
   const open = select.classList.contains("open");
   closeOpenSelects(select, cfg);
   select.classList.toggle("open", !open);
@@ -299,7 +309,7 @@ function toggleSelectOpen(select, cfg, onOpen) {
   if (!open && onOpen) onOpen(select);
 }
 
-function stepSelectOption(select, delta, cfg) {
+export function stepSelectOption(select, delta, cfg) {
   const options = qsa("." + cfg.option, select);
   if (!options.length) return;
   let index = options.findIndex(function (node) {
@@ -316,7 +326,7 @@ function stepSelectOption(select, delta, cfg) {
    options.commit。传了 options.handle 时只有按住手柄才能拖；传了 options.scope
    时只在 scope(row) 容器内排序（分组列表）；options.accept(source, target) 可以
    限制哪些行之间允许互换。 */
-function bindDragSort(list, options) {
+export function bindDragSort(list, options) {
   if (!list) return;
   const selector = options.row;
   const keyOf = options.key;
@@ -415,7 +425,7 @@ function bindDragSort(list, options) {
 
 /* 轮询 ``poll_task``：运行中交给 onRunning；结束交给 onDone；连续 3 次拿不到
    任务才认为桥接断了，调用 onUnavailable 让页面自己解锁。 */
-function watchTask(taskId, handlers) {
+export function watchTask(taskId, handlers) {
   let misses = 0;
   async function poll() {
     const task = await call("poll_task", taskId);
@@ -441,7 +451,7 @@ function watchTask(taskId, handlers) {
 /* ---------- 列表过滤 ---------- */
 
 /* 按输入框内容过滤 ``rowSelector`` 行（行上要有 ``data-name``）。 */
-function filterPickRows(input, list, rowSelector) {
+export function filterPickRows(input, list, rowSelector) {
   if (!input || !list) return;
   const query = input.value.trim().toLowerCase();
   qsa(rowSelector || ".pick-row", list).forEach(function (row) {
@@ -452,7 +462,7 @@ function filterPickRows(input, list, rowSelector) {
 /* ---------- 番茄钟下拉选项 ---------- */
 
 /* 第一项是「无」，其余从记录数组按字段映射成 {value, label}。 */
-function noneFirstOptions(items, valueKey, labelKey) {
+export function noneFirstOptions(items, valueKey, labelKey) {
   return [{ value: "", label: T("pomodoro.none") }].concat(
     (items || []).map(function (item) {
       return { value: item[valueKey], label: item[labelKey] };
@@ -461,14 +471,14 @@ function noneFirstOptions(items, valueKey, labelKey) {
 }
 
 /* ``{value, label}`` 列表：label 用 ``prefix + "." + value`` 查语言包。 */
-function pomodoroValueOptions(prefix, values) {
+export function pomodoroValueOptions(prefix, values) {
   return (values || []).map(function (value) {
     return { value: value, label: T(prefix + "." + value) };
   });
 }
 
 /* 时长模式：名称 · 分段摘要。 */
-function pomodoroModeOptionsFor(modes) {
+export function pomodoroModeOptionsFor(modes) {
   return (modes || []).map(function (mode) {
     return { value: mode.uid, label: mode.name + " · " + mode.summary };
   });
